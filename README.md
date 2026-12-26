@@ -21,8 +21,8 @@ screen and uses the mouse and keyboard, as you would.
 > (Skydive is theirs) or the DeskDive project. It was made for one PC with Windows 11. Nobody has tried it on many
 > others. Use it at your own risk, and stay with it while it works.
 
-This is a Windows version of [Claude Dive](https://github.com/charlesdove977/claude-dive) for the Mac,
-by Charles Dove. For a Mac, use that one. Some folders and settings here still have the old name.
+It started from an open source program for the Mac. Most of it is new: Windows, Dutch, the phone, the
+safety questions, drawing, files and sites. See [Credits](#credits).
 
 ## In het kort
 
@@ -111,7 +111,8 @@ Run `autostart.ps1 -Uit`, close Reflow Dive, and delete `~\.claude-dive`.
 
 ## Credits
 
-- [Claude Dive](https://github.com/charlesdove977/claude-dive) by Charles Dove.
+- [Claude Dive](https://github.com/charlesdove977/claude-dive) by Charles Dove: the program for the Mac that this started
+  from. For a Mac, use that one. Some folders and settings here still have its name.
 - [DeskDive](https://github.com/lymvista/DeskDive) by the DeskDive contributors: seeing, clicking and typing. Changed
   here, see [CHANGES.md](CHANGES.md).
 - [faster-whisper](https://github.com/SYSTRAN/faster-whisper): speech to text.
