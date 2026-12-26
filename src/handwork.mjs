@@ -72,9 +72,6 @@ export async function byHands(acts, { ask = null, where, still, over, within } =
 
 const area = ({ x, y, width, height }) => [Math.round(x), Math.round(y), Math.round(x + width), Math.round(y + height)]
 
-/** The window he said yes to for drawing, during this command. */
-let allowed = ''
-
 /**
  * A press here must not be a click in disguise. Down and up on one button is a click, and that has
  * checks of its own. What a file or a chat is called says nothing, but a bin inside its row does.
@@ -91,14 +88,10 @@ function blockPress(spots, done) {
 async function paint(step, bounds) {
   const acts = actsFor(step, bounds)
   const spots = (await askAx('spots', { at: pressesOf(acts) }))?.spots ?? pressesOf(acts).map(() => null)
-  const here = `${spots[0]?.hwnd}|${dive.working}`
-  const makes = risk.MAKES.test(spots[0]?.process ?? '')
   const hold = step.paint.hold ?? []
-  const ask = paintNeeds(spots, { far: dive.source === 'phone' && !makes, asked: allowed === here, hold, shell: win.shellReason, front: hold.length ? await askAx('focus') : null })
+  const ask = paintNeeds(spots, { hold, shell: win.shellReason, front: hold.length ? await askAx('focus') : null })
   blockPress(spots, 'drawn')
-  const done = await byHands(acts, { ask, over: spots[0]?.hwnd, within: area(bounds) })
-  if (ask) allowed = here
-  return done
+  return byHands(acts, { ask, over: spots[0]?.hwnd, within: area(bounds) })
 }
 
 /** A place of a drag, on the screen: by name or by position. */
@@ -113,14 +106,10 @@ async function placeOf(spot, bounds) {
 async function drag({ from, to, through = [], button, hold }, bounds) {
   const [a, b] = [await placeOf(from, bounds), await placeOf(to, bounds)]
   const [what, target] = [await askAx('at', a), await askAx('at', b)]
-  const phone = dive.source === 'phone'
   if (!through.length && Math.hypot(a.x - b.x, a.y - b.y) < 6) throw new Error('BLOCKED: that is a click and no drag, so use click or click_name. Nothing was dragged')
   blockPress([what, target], 'dragged')
-  // Drawing a line or turning a view in a program to make things in is no moving of a file.
-  const makes = risk.MAKES.test(what?.process ?? '') && what?.process === target?.process
-  let ask = heldDropNeeds(what, target, { shell: win.shellReason }) ?? risk.dropNeeds(what, target, phone)
+  let ask = heldDropNeeds(what, target, { shell: win.shellReason }) ?? risk.dropNeeds(what, target)
   if (!ask && (!what || !target)) ask = 'Slepen: een plek die ik niet kon controleren'
-  if (!ask && phone && !makes) ask = `Slepen: ${what.name || '?'} naar ${target.name || '?'}`
   // A file that is dropped on a program is opened by it.
   if (!ask && target.process === 'explorer' && target.kind !== '' && target.name && what.process === 'explorer' && ['item', 'row'].includes(what.kind) && /\.\w{2,5}$/.test(target.name) && (await startsSomething(target.name))) ask = `Slepen: ${what.name || '?'} op ${target.name}`
   const round = ({ x, y }) => [Math.round(x), Math.round(y)]

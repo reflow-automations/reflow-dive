@@ -361,18 +361,32 @@ const scenarios = {
     await quiet()
     assert.equal(hand.did.length, 0)
   },
-  async 'from a phone a drawing in an unknown program asks once for each command'() {
+  async 'from a phone a drawing asks nothing'() {
     phoneOn()
     Object.assign(screen, { process: 'schets', app: 'Schets' })
     const line = (y) => ({ paint: { strokes: [{ line: [[300, y], [700, y]] }] } })
     claude.brain = async (words, use) => (await use([line(300), line(400)]), await use([line(500)]), 'Klaar.')
     talk('Teken drie strepen in schets voor mij.')
-    assert.ok(await until(() => motor.review !== null, 3000), 'the question never came')
-    assert.equal(motor.asked, 'Tekenen in Schets')
-    assert.equal(hand.did.length, 0)
-    await dive.phoneHooks.answer(phone.review.id, true)
     await until(() => hand.did.length === 3, 5000)
-    assert.deepEqual([hand.did.length, motor.did.filter((what) => what.startsWith('yes')).length], [3, 1])
+    assert.deepEqual([hand.did.length, motor.review], [3, null])
+  },
+  async 'a no by accident, and then "je hebt toestemming": the same question does not come again'() {
+    screen.items = [button('Verwijderen', 0), button('Betalen', 1)]
+    dive.lookNames()
+    await wait(60)
+    claude.brain = async (words, use) => (await use([{ click_name: { name: /betaal/i.test(words) ? 'Betalen' : 'Verwijderen' } }]), 'Klaar.')
+    void voice('Gooi het oude concept maar weg voor mij.')
+    assert.ok(await until(() => motor.review !== null, 4000), 'the question never came')
+    await voice('Nee')
+    await quiet()
+    const before = motor.did.length
+    void voice('Ik kon niet antwoorden, maar je hebt toestemming.')
+    await until(() => motor.did.length > before, 4000)
+    await quiet()
+    assert.deepEqual([motor.did.slice(before), motor.review], [['click Verwijderen'], null])
+    // Once. The next time it asks again.
+    void voice('Gooi het andere concept ook maar weg voor mij.')
+    assert.ok(await until(() => motor.review !== null, 4000), 'the second question never came')
   },
   async 'a stroke on a button, and one in a terminal, are refused'() {
     const told = []

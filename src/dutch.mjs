@@ -106,6 +106,9 @@ export const AROUND_GO = words('ga je kan kun mag maar met weer nu oke ja claude
 const DUTCH_STOP =
   /^(?:(?:ok|oke|okay|nee|claude|nou|even|ja|ho|he|hey|hee|oh|o)[\s,.!]+)*(?:stop|stoppen|pauze|pauzeer|pauzeren|wacht|wachten|ho|hou(?:d)?(?: er)?(?: maar)?(?: mee)? op|ophouden|annuleer|annuleren|laat maar|vergeet het|genoeg)(?:\s+(?:even|eens|maar|nu|daarmee|ermee|dat|dit|het|hier|mee|alsjeblieft|een momentje|een moment|een seconde|claude|hoor|joh|nou|meteen|direct|alles|effe|ff|zitten))*(?:[\s,.!?]+(?:stop|stoppen|pauze|pauzeer|pauzeren|wacht|wachten|ho|hou(?:d)?(?: er)?(?: maar)?(?: mee)? op|ophouden|annuleer|annuleren|laat maar|vergeet het|genoeg)(?:\s+(?:even|eens|maar|nu|daarmee|ermee|dat|dit|het|hier|mee|alsjeblieft|een momentje|een moment|een seconde|claude|hoor|joh|nou|meteen|direct|alles|effe|ff|zitten))*)*[\s,.!?]*$/i
 /** "Pauze" while nothing runs is about the video. */
+/** "Je hebt toestemming", "dat mag je doen": about a question that is gone already. */
+export const grants = (text) => DUTCH && !/\?\s*$/.test(text) && /\b(?:je|jij) hebt (?:mijn |de |al |nu |gewoon )*toestemming\b(?! (?:niet|nodig))|\bik geef (?:je )?toestemming\b|\b(?:dat|het) mag(?: je)?(?: (?:gewoon|wel|van mij|best|doen))+\b(?! niet)/.test(calm(text))
+
 export const onlyPause = (text) => DUTCH && /^(?:(?:oke|ok|claude|nou|even)[ ,]+)*(?:pauze|pauzeer|pauzeren|op pauze)(?: (?:even|maar|nu|dit|dat|alsjeblieft))*$/.test(calm(text))
 export const isDutchStop = (text) => DUTCH && DUTCH_STOP.test(unaccented(text))
 

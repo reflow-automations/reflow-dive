@@ -39,6 +39,13 @@ const JUST_YES = /^(?:report|rapporteren|rapporteer|unsend|leave|verlaten|(?:spr
 /** A name with one of these only looks at things, whatever else is in it. */
 const HARMLESS = /^(?:sign in|sign up|signed|log ?in|inloggen|aanmelden|blocked|format(?:ting)? (?:painter|bar|options)|run history|call(?:s| history| log)|share price|code ?block|block ?quote|(?:remove|clear) formatting|opmaak (?:wissen|verwijderen)|release notes|reply all|allen beantwoorden|format$)\b/
 
+/**
+ * These whole names ask nothing. They go on to the next page, close a notice about cookies, or open
+ * a message that still has to be sent. A yes for each of them only teaches somebody to say yes.
+ */
+const FREE = /^(?:continue|doorgaan|proceed|forward|doorsturen|(?:alles|alle|alle cookies|cookies|accept|accept all|allow all)(?: (?:accepteren|toestaan|cookies|all cookies))?|(?:accept|allow) all cookies)$/
+const NOT_FREE = /^(?:alles|alle|accept|cookies)$/
+
 /** A click on one of these normally only opens or picks it. */
 const OPENS_ONLY = new Set(['row', 'item', 'tab', 'field', 'header', 'slider', 'option'])
 
@@ -64,6 +71,7 @@ export function risky(name, kind = '') {
   const text = plain(name)
   if (!text) return false
   if (endsPc(text, kind)) return true
+  if (FREE.test(text) && !NOT_FREE.test(text)) return false
   if (RUNS.test(text) && !['tab', 'link', 'field', 'header'].includes(kind)) return true
   if (HARMLESS.test(text) && !MONEY.test(text)) return false
   if (kind === 'field' || kind === 'tab' || kind === 'header') return false
@@ -102,8 +110,8 @@ export const MAKES = /^(?:mspaint|blender|gimp(?:-[\d.]+)?|krita|inkscape)$/i
 export const inSheet = (front) => /^(?:soffice(?:\.bin)?|excel)$/i.test(front?.process ?? '') ? /calc|excel/i.test(front.window ?? '') : BROWSER.test(front?.process ?? '') && / - google (?:sheets|spreadsheets|spreadsheet)(?: - |$)/i.test(front.window ?? '')
 /** Text for a cell that asks another computer for something, so it can carry data out. */
 export const cellCarries = (text) => /^\s*[=+@-].*\b(?:webservice|import(?:xml|html|data|range|feed)|image|hyperlink|dde|filterxml)\s*\(|^\s*[=+@-].*(?:\||https?:|\\\\)/i.test(text)
-/** A page can call itself a sheet in its title. So Enter is only free in a program of its own. */
-const inOwnSheet = (front) => inSheet(front) && !BROWSER.test(front.process ?? '')
+/** A page chooses its own title. So in a browser the reader has to have seen the real address as well. */
+const inOwnSheet = (front) => inSheet(front) && (front.sheet === true || !BROWSER.test(front.process ?? ''))
 const isText = (front) => front.role === 'AXTextArea'
 
 /**
@@ -163,7 +171,7 @@ export function chordDoes(chord, front) {
   const process = front?.process ?? ''
   const app = front?.app || process || '?'
   const writing = front && isText(front)
-  if (chord.some((part) => ['delete', 'del', 'backspace'].includes(part))) return writing && !joined.includes('shift+del') ? null : `Toets ${joined} in ${app}`
+  if (chord.some((part) => ['delete', 'del', 'backspace'].includes(part))) return (writing && !joined.includes('shift+del')) || MAKES.test(process.replace(/\.exe$/i, '')) || inOwnSheet(front) ? null : `Toets ${joined} in ${app}`
   if (['enter', 'return'].includes(key)) {
     if (chord.length === 1) return enterDoes(front)
     // Shift+Enter is a new line in a chat. With Ctrl or Alt it sends.
@@ -243,10 +251,10 @@ export function inPlainWords(what) {
   return { title: 'Mag ik dit doen?', why: `${what}. Bij Nee gebeurt er niets.` }
 }
 
-export function clickNeeds({ name, kind, process }, strict = false) {
+export function clickNeeds({ name, kind }, strict = false) {
   if (risky(name, kind)) return name
   if (strict && LOCKS_PC.test(plain(name))) return name
   if (name) return null
   if (kind === 'button' || kind === 'menu item') return 'een knop zonder naam'
-  return strict && !MAKES.test(process ?? '') ? 'een plek zonder naam' : null
+  return null
 }

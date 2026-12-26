@@ -41,6 +41,13 @@ export const NO_MONEY = 'BLOCKED: buying and paying is not done from a phone. Th
  */
 export async function act(action, ask, where, still) {
   if (!ask) return deskdive('desktop_act', action)
+  // He said "je hebt toestemming" about this very question. Money always gets a question of its own.
+  if (dive.granted?.what === ask && Date.now() < dive.granted.until && !risk.costsMoney(ask)) {
+    dive.granted = null
+    dive.askedYes = true
+    const done = await deskdive('desktop_act', action)
+    return { ...done, info: { ...done.info, granted: true } }
+  }
   await waitForAll()
   // While the user talked on, another window can have come to the front.
   if (waited && still && !(await still())) throw new Error('BLOCKED: the screen changed while the user was talking, so nothing was done. Look, and do it again')
@@ -116,7 +123,7 @@ export async function click(details, at, item) {
   if (found && !item && !there.name && !details.sure && !risk.MAKES.test(there.process ?? '')) await lookCloser(details, at)
   // An icon inside a row, such as a bin, does something else than the row.
   const inner = there.inner && risk.clickNeeds({ name: there.inner, kind: 'button' })
-  let needs = (item && risk.clickNeeds({ name: item.name, kind: item.kind })) ?? risk.clickNeeds({ ...real, process: there.process }, strict) ?? (inner || null)
+  let needs = (item && risk.clickNeeds({ name: item.name, kind: item.kind })) ?? risk.clickNeeds(real, strict) ?? (inner || null)
   // Dive itself runs in such a window. Closed by mistake, the phone cannot reach the PC.
   if (!needs && /^(?:close|sluiten|exit|afsluiten|close (?:tab|window|pane|all tabs)|(?:tabblad|venster|deelvenster) sluiten)\b/i.test(real.name ?? '') && (there.terminal || there.process === 'node' || (there.process && win.shellReason({ process: there.process, class: there.class ?? '' }) && !/^explorer$/i.test(there.process)))) needs = `${real.name} (sluit een opdrachtvenster)`
   // Other buttons at the same spot of a web page. Which one is on top is not certain.

@@ -37,6 +37,7 @@ export const NOT_CONFIRMED = 'the user did not confirm it, so it was not done'
 
 export async function confirmed(reviewId, what, where) {
   review = reviewId
+  dive.lastAsk = { what, at: Date.now() }
   askedAt = Date.now()
   asking = what
   dive.confirmFailed = null
@@ -60,6 +61,7 @@ export async function confirmed(reviewId, what, where) {
       if (info.state === 'paused' || info.state === 'terminated') throw new Error(NOT_CONFIRMED)
       if (dive.confirmFailed) throw new Error(`the user said yes, but it could not be done: ${dive.confirmFailed}`)
       dive.askedYes = true
+      dive.lastAsk = null
       // A hand that clicked in the bar needs a moment to leave the mouse. A yes by voice or from
       // the phone has no hand on it.
       if (dive.yesBySelf !== reviewId) await pause(700)
@@ -80,6 +82,7 @@ export async function confirmed(reviewId, what, where) {
 export async function yesFirst(what, where, still) {
   // DeskDive holds a wait of nothing, with the same question, the same bar and the same time.
   const { info } = await act({ action: { wait: { secs: 0, nanos: 1_000_000 } } }, what, where, still)
+  if (info.granted) return false
   if (info.status !== 'reviewing') throw new Error(NOT_CONFIRMED)
   await confirmed(info.review_id, what, where)
   return dive.yesBySelf !== info.review_id

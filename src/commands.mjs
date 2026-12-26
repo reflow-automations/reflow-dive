@@ -117,6 +117,7 @@ export async function handle(text, { from = 'pc', mine = dive.stops, saidAt = Da
     tell({ heard: text, reply: 'Gestopt, dus niet uitgevoerd.' })
     return say(t('  Stopped, so not done.', '  Gestopt, dus niet uitgevoerd.'))
   }
+  if (review === null && dive.lastAsk && Date.now() - dive.lastAsk.at < 180_000 && dutch.grants(text)) dive.granted = { what: dive.lastAsk.what, until: Date.now() + 60_000 }
   if (dive.busy && review === null && !dutch.waitsForText(dive.working) && dutch.asksProgress(text)) {
     const reply = big()?.where() ?? `Ik ben bezig met "${dive.working}".`
     say(`  ${reply}`)

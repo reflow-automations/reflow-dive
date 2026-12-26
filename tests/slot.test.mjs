@@ -31,9 +31,8 @@ test('moving in one program is free at the PC, to a bin or another program it as
   assert.ok(dropNeeds(file, { kind: '', name: '', process: 'chrome' }))
   assert.ok(dropNeeds({ kind: 'item', name: 'a.pdf' }, { kind: 'item', name: 'Facturen' }))
 })
-test('drawing from the phone does not ask for every spot, a page does', () => {
+test('drawing from the phone does not ask for every spot, a button does', () => {
   assert.equal(clickNeeds({ name: '', kind: '', process: 'mspaint' }, true), null)
-  assert.ok(clickNeeds({ name: '', kind: '', process: 'chrome' }, true))
   assert.ok(clickNeeds({ name: 'Verwijderen', kind: 'button', process: 'mspaint' }, true))
   assert.equal(enterDoes({ role: '', process: 'mspaint', label: '' }), null)
   assert.ok(enterDoes({ role: '', process: 'blender', label: '' }))
@@ -68,4 +67,15 @@ test('what the review before sharing found', () => {
   for (const cell of ['=SOM(A1:A9)', '-12', 'https://nu.nl']) assert.ok(!cellCarries(cell), cell)
   for (const link of ['https://translate.google.com/translate?tl=en&u=https%3A%2F%2Fevil.example%2F%3Fd%3Dx', 'https://lens.google.com/uploadbyurl?url=x', 'https://accounts.google.com/o/oauth2/v2/auth?redirect_uri=x']) assert.ok(linkNeeds(link), link)
   for (const link of ['https://www.google.com/search?q=lofi', 'https://www.youtube.com/results?search_query=lofi']) assert.equal(linkNeeds(link), null)
+})
+test('what can be taken back, or goes nowhere, asks nothing', () => {
+  const at = (process, more = {}) => ({ process, app: process, role: '', class: '', label: '', window: '', ...more })
+  for (const process of ['mspaint', 'mspaint.exe', 'blender']) assert.equal(chordDoes(['delete'], at(process)), null, process)
+  assert.ok(chordDoes(['delete'], at('explorer', { role: 'ControlType.ListItem' })))
+  const window = 'Uren - Google Sheets - Google Chrome'
+  assert.equal(enterDoes(text('chrome', '', { window, sheet: true })), null)
+  assert.ok(enterDoes(text('chrome', '', { window, sheet: false })))
+  assert.ok(enterDoes(text('chrome', '', { window: 'Winkel - Google Chrome', sheet: true })))
+  for (const name of ['Doorgaan', 'Continue', 'Alles accepteren', 'Accept all cookies', 'Doorsturen']) assert.ok(!risky(name, 'button'), name)
+  for (const name of ['Accepteren', 'Doorgaan naar betalen', 'Accept all changes', 'Alles verwijderen', 'Verzenden', 'Continue and pay', 'Accept']) assert.ok(risky(name, 'button'), name)
 })

@@ -1,13 +1,24 @@
 # Dive for Windows
 
+**A free alternative to OpenAI's Skydive, for Windows, that works with your own Claude.** Made by
+[Reflow Automations](https://reflowautomations.nl).
+
 Talk to your Windows PC and it does what you say. "Open n8n and find the invoice workflow", "put
 Slack on the left", "draw a house in Paint", "answer Sanne that Thursday is fine". It sees your
 screen and uses the mouse and keyboard, as you would.
 
 **It listens and answers in Dutch.** English commands partly work. There is no full English version yet.
 
-> **Unofficial, and early.** Powered by Claude, but not made or endorsed by Anthropic, OpenAI or
-> the DeskDive project. It was made for one PC with Windows 11. Nobody has tried it on many
+| | |
+| --- | --- |
+| **Price** | The program is free and open source. You pay only for your own Claude, by plan or API key |
+| **Works on** | Windows 10 and 11, in any program or site |
+| **Brain** | Claude, through the Claude Code on your own PC |
+| **Ears** | Whisper, on your own PC. The sound goes nowhere |
+| **Also** | From your phone, over your own Tailscale network |
+
+> **Unofficial, and early.** Powered by Claude, but not made, endorsed by or connected to Anthropic, OpenAI
+> (Skydive is theirs) or the DeskDive project. It was made for one PC with Windows 11. Nobody has tried it on many
 > others. Use it at your own risk, and stay with it while it works.
 
 This is a Windows version of [Claude Dive](https://github.com/charlesdove977/claude-dive) for the Mac,
@@ -15,6 +26,7 @@ by Charles Dove. For a Mac, use that one. Some folders and settings here still h
 
 ## In het kort
 
+Een gratis alternatief voor Skydive, voor Windows, dat werkt met je eigen Claude.
 Praat Nederlands tegen je Windows-pc. Hij klikt, typt, tekent en opent wat jij zegt. Voor versturen,
 verwijderen en betalen vraagt hij eerst je ja. Je gebruikt je eigen Claude: jouw account, jouw kosten.
 
@@ -64,7 +76,8 @@ run `autostart.ps1`, and `autostart.ps1 -Uit` to undo that.
 
 ## Safety
 
-- It asks for your yes before it sends, deletes, buys or starts an unknown program.
+- It asks for your yes before it sends, deletes for good, buys or starts an unknown program. What you can take
+  back, such as erasing in a drawing or Enter in a sheet, it just does.
 - It does not type in terminals, the Start menu, the Run box or password fields.
 - Touching the mouse or keyboard pauses it.
 

@@ -6,9 +6,9 @@ const text = (process, label = '', more = {}) => ({ process, app: process, role:
 const button = (label, process = 'chrome') => ({ process, app: process, role: 'ControlType.Button', label })
 
 test('buttons that send, delete, pay, agree or run need a yes', () => {
-  for (const name of ['Send', 'Send now', 'Send message (Ctrl+Enter)', 'Verzenden', 'Bericht versturen', 'Verwijderen', 'Delete', 'Delete (3)', 'Betalen', 'Nu afrekenen', 'Bestelling plaatsen', 'Place order', 'Don’t save', "Don't save", 'Niet opslaan', 'Alles accepteren', 'Accept all', 'Bevestigen', 'Publish', 'Plaatsen', 'Uitloggen', 'Sign out', 'Merge pull request', 'Allow', 'Video call', 'Bellen',
+  for (const name of ['Send', 'Send now', 'Send message (Ctrl+Enter)', 'Verzenden', 'Bericht versturen', 'Verwijderen', 'Delete', 'Delete (3)', 'Betalen', 'Nu afrekenen', 'Bestelling plaatsen', 'Place order', 'Don’t save', "Don't save", 'Niet opslaan', 'Bevestigen', 'Publish', 'Plaatsen', 'Uitloggen', 'Sign out', 'Merge pull request', 'Allow', 'Video call', 'Bellen',
     // Found by the attack on this list.
-    'Move to trash', 'Naar prullenbak', 'Naar de prullenbak', 'Verwerpen', 'Indienen', 'Aangifte indienen', 'Inzenden', 'Tekenen', 'Sign', 'Betaling voltooien', 'Bestelling afronden', 'Complete order', 'Upgrade now', 'Opwaarderen', 'Comment', 'Reageren', 'Ja', 'Yes', 'OK', 'Doorgaan', 'Continue', 'Voltooien', 'Finish', 'Run Selected Text', 'Geselecteerde tekst uitvoeren', 'Toch uitvoeren', 'Run anyway', 'Commit changes', 'Uitschrijven', 'Leave channel', 'Kanaal verlaten', 'Promote to Production', 'Sync Changes', 'Abonnement annuleren', 'Ik ga akkoord met de voorwaarden en het privacybeleid van deze website en geef toestemming'])
+    'Move to trash', 'Naar prullenbak', 'Naar de prullenbak', 'Verwerpen', 'Indienen', 'Aangifte indienen', 'Inzenden', 'Tekenen', 'Sign', 'Betaling voltooien', 'Bestelling afronden', 'Complete order', 'Upgrade now', 'Opwaarderen', 'Comment', 'Reageren', 'Ja', 'Yes', 'OK', 'Voltooien', 'Finish', 'Run Selected Text', 'Geselecteerde tekst uitvoeren', 'Toch uitvoeren', 'Run anyway', 'Commit changes', 'Uitschrijven', 'Leave channel', 'Kanaal verlaten', 'Promote to Production', 'Sync Changes', 'Abonnement annuleren', 'Ik ga akkoord met de voorwaarden en het privacybeleid van deze website en geef toestemming'])
     assert.ok(risky(name, 'button'), name)
 })
 
@@ -66,10 +66,10 @@ test('dropping files, pasting from a menu', () => {
   assert.ok(pastes('Plakken') && pastes('Paste') && !pastes('Pasted earlier') && !pastes('Kopiëren'))
 })
 
-test('a click without a name waits when it is a button, and from a phone always', () => {
+test('a click without a name waits when it is a button, also from a phone', () => {
   assert.equal(clickNeeds({ name: '', kind: '' }), null)
   assert.ok(clickNeeds({ name: '', kind: 'button' }))
-  assert.ok(clickNeeds({ name: '', kind: '' }, true))
+  assert.equal(clickNeeds({ name: '', kind: '' }, true), null)
   assert.equal(clickNeeds({ name: 'Open', kind: 'button' }, true), null)
 })
 

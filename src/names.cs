@@ -742,6 +742,20 @@ static class Names
         return Told(Words(Roots(front).Concat(Pages(front)).SelectMany(root => Look(root, visible).Cast<AutomationElement>())), "screen") ?? Problem("there is no text to read");
     }
 
+    /// What stands in the address bar of a browser, without https in front. "" when it is not to be seen.
+    static string PageAddress(IntPtr front)
+    {
+        foreach (AutomationElement field in AutomationElement.FromHandle(front).FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit)))
+        {
+            // A field in the page itself could call itself the address bar.
+            bool inPage = false;
+            for (var up = TreeWalker.ControlViewWalker.GetParent(field); up != null && !inPage; up = TreeWalker.ControlViewWalker.GetParent(up)) inPage = up.Current.ControlType == ControlType.Document;
+            var value = inPage ? "" : Address(field, field.Current);
+            if (value != "") return value.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ? value.Substring(8) : value;
+        }
+        return "";
+    }
+
     /// The program is always reported, also when the app does not say what has the keyboard.
     static Reply Focus()
     {
@@ -765,6 +779,10 @@ static class Names
             };
         });
         if (about != null) foreach (var entry in about) reply[entry.Key] = entry.Value;
+        // A page chooses its own title, so the address says whether it really is a sheet.
+        var title = Title(front);
+        if (title.IndexOf(" - Google S", StringComparison.OrdinalIgnoreCase) >= 0)
+            reply["sheet"] = "yes".Equals(Within(500, delegate { return PageAddress(front).StartsWith("docs.google.com/spreadsheets/", StringComparison.OrdinalIgnoreCase) ? "yes" : "no"; }));
         return reply;
     }
 

@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import * as dutch from '../src/dutch.mjs'
+import { grants as grantsNow } from '../src/dutch.mjs'
 
 import { approves, meansGo } from '../src/words.mjs'
 
@@ -95,4 +96,9 @@ test('a whole command about "dit" does not wait for a text', () => {
 test('subtitles can be a command', () => {
   for (const said of ['Ondertiteling aan', 'Ondertiteling uit']) assert.ok(!dutch.isNoise(said), said)
   for (const said of ['Ondertiteling', 'Ondertiteld door de Amara.org gemeenschap', 'Ondertiteling door', 'Ondertitels']) assert.ok(dutch.isNoise(said), said)
+})
+
+test('permission in his own words, and nothing that looks like it', () => {
+  for (const said of ['Ja, omdat ik aan het praten was, kon ik niet toestemming geven, maar je hebt toestemming.', 'Je hebt toestemming', 'Ik geef je toestemming', 'Dat mag gewoon', 'Dat mag je doen']) assert.ok(grantsNow(said), said)
+  for (const said of ['Je hebt geen toestemming', 'Dat mag niet', 'Heb je toestemming?', 'Mag dat?', 'Zoek de toestemming van de gemeente', 'Je hebt toestemming niet nodig']) assert.ok(!grantsNow(said), said)
 })

@@ -76,6 +76,9 @@ export const dive = {
   mayLift: -1,
   /** A step of this list was held until the user said yes. */
   askedYes: false,
+  /** The last question that got no yes, and the one he gave permission for afterwards, in words. */
+  lastAsk: null,
+  granted: null,
   /** Something with another name was at the spot of a click. Then Claude has to look at what came of it. */
   otherThing: false,
   /** The big job that runs, or the last one that is not finished. */
