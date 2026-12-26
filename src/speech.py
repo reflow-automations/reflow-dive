@@ -105,6 +105,11 @@ def main() -> int:
             segments, _info = model.transcribe(path, language=language, hotwords=", ".join(filter(None, [words, hotwords])), **accuracy)
             segments = list(segments)
             text = "".join(seg.text for seg in segments).strip()
+            # On a noise it can give back the names it was told to listen for. Nobody says those in a row.
+            known = {word.strip().lower() for word in f"{words}, {hotwords}".split(",")}
+            parts = [part.strip(" .!?").lower() for part in text.split(",") if part.strip(" .!?")]
+            if len(parts) >= 3 and sum(part in known for part in parts) >= len(parts) - 1:
+                text = ""
             sure = min((seg.avg_logprob for seg in segments), default=0.0)
             sys.stdout.write(json.dumps({"text": text, "sure": round(sure, 3)}) + "\n")
         except Exception as exc:  # noqa: BLE001 - one bad clip must not kill the worker

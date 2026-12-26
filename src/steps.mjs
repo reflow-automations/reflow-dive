@@ -269,8 +269,9 @@ async function runList(steps, from, raw, { quiet = false, last = false } = {}) {
     }
     const screen = await settledScreen(kind, before)
     story.mark('still', true)
+    const covered = typeof dive.otherThing === 'string' ? ` ${dive.otherThing}` : ''
     const typedLine = step?.type === undefined || landed === null ? '' : landed ? ' The text is in the field.' : ' The text is NOT in the field.'
-    return answer(`${done} of ${steps.length} steps done.${typedLine}${screen.line ? ` ${screen.line}` : ''}${readOut.length ? `\n${readOut.join('\n')}\n` : ''} ${describe(screen)}`, screen.image, { change: screen.change, proven: false })
+    return answer(`${done} of ${steps.length} steps done.${typedLine}${screen.line ? ` ${screen.line}` : ''}${covered}${readOut.length ? `\n${readOut.join('\n')}\n` : ''} ${describe(screen)}`, screen.image, { change: screen.change, proven: false })
   } catch (error) {
     listOf = null
     if (error instanceof TalkedOn) {

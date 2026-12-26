@@ -89,6 +89,14 @@ export function risky(name, kind = '') {
   return text.length > 60 ? RISKY.test(parts.slice(0, 4).join(' ')) || RISKY.test(parts.at(-1)) : RISKY.test(text)
 }
 
+/** Whether this button only says yes to whatever its window asks. */
+export const saysYes = (name) => JUST_YES.test(plain(name)) && !endsPc(name)
+/** Whether the words of a question window are about nothing that needs a yes. The buttons are in it too. */
+export const plainQuestion = (text) => {
+  const lines = (text ?? '').split('\n').map(plain).filter((line) => line && !JUST_YES.test(line))
+  return lines.join(' ').length > 12 && !lines.some((line) => RISKY.test(line) || RUNS.test(line) || ENDS_PC.test(line) || /\b(?:permanent|definitief|kwijt|lost|cannot be undone|niet ongedaan|afsluiten|shut ?down|restart|opnieuw opstarten|licen[cs]\w*|voorwaarden|terms|administrator|wachtwoord|password|beveiliging\w*|security|vertrouw\w*|trust\w*)\b|\.(?:exe|msi|bat|cmd|ps1|vbs|js|reg|lnk|jar)\b/.test(line))
+}
+
 export const costsMoney = (name, kind = '') => !OPENS_ONLY.has(kind) && MONEY.test(plain(name).slice(0, 80))
 
 const CHAT = /^(?:slack|discord|teams|ms-teams|whatsapp(?:\.root)?|telegram|signal|messenger|claude|chatgpt|skype|zoom|element|mattermost|beeper|rocketchat|viber|line)$/i

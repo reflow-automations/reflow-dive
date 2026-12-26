@@ -23,6 +23,7 @@ import { fail, log, say } from './log.mjs'
 import { rest } from './motor.mjs'
 import { startMenu } from './opening.mjs'
 import { phonePicture } from './phone.mjs'
+import { askAx } from './reader.mjs'
 import { currentScreen, describe, screenAhead, sight } from './screen.mjs'
 import { EFFORT, MODEL } from './settings.mjs'
 import { showAnswer } from './showing.mjs'
@@ -75,8 +76,16 @@ const handsServer = createSdkMcpServer({
           finished = mine.question(over)
           return { content: [{ type: 'text', text: 'Nothing was done. The user is asked whether to go on.' }] }
         }
+        const list = JSON.stringify(steps)
+        if (steps.length && list === dive.inVain) {
+          dive.inVain = ''
+          mine?.round(steps, '0 of 1 steps done')
+          return { content: [{ type: 'text', text: 'Not done again: exactly these steps changed nothing a moment ago. Take another way, or use wait_for when it only needs time.' }] }
+        }
         try {
           const { content, proven } = await runSteps({ steps: checkOrder(steps).map((step) => toFractions(step, sight, dive.closeUp?.picture)), raw: steps, last: Boolean(done?.trim()) && !mine })
+          const repeats = steps.some((step) => step.scroll || step.sound || step.hold_ms || step.times || step.wait_for || step.wait_ms || step.read)
+          dive.inVain = !repeats && /NOTHING CHANGED/.test(content[0].text) ? list : ''
           if (mine) {
             mine.round(steps, content[0].text)
             if (!halted() && !dive.talkedOn) await passOn()
@@ -233,7 +242,9 @@ async function* commands() {
         : big()
           ? next.whole ? [] : [brief.BIG_RULES]
           : [`A big job is not finished. Only go on with it when he asks. ${dive.job.card()}`]
-    const said = [...before, ...freshNews(), ...about, ...goesOn, ...started, ...badly, ...hints].map((line) => `[${line}]`).concat(next.text).join('\n')
+    dive.inVain = ''
+    const mouse = next.from === 'phone' ? [] : await whereHePoints(next, screen)
+    const said = [...before, ...mouse, ...freshNews(), ...about, ...goesOn, ...started, ...badly, ...hints].map((line) => `[${line}]`).concat(next.text).join('\n')
     const content = [{ type: 'text', text: screen ? `${said}\n\n[${describe(screen, next.text)}]` : said }]
     if (screen) content.push({ type: 'image', source: { type: 'base64', media_type: screen.image.mimeType, data: screen.image.data } })
     handed = true
@@ -241,6 +252,20 @@ async function* commands() {
     given++
     yield { type: 'user', message: { role: 'user', content }, parent_tool_use_id: null }
   }
+}
+
+/**
+ * "Klik hier", "wat is dit": his mouse says what he means. Only when he moved it himself, because a job
+ * leaves the mouse where it clicked last.
+ */
+async function whereHePoints({ text }, screen) {
+  if (!WINDOWS || !screen || !/\b(?:hier|dit|deze|dat|die|daar|here|this|that)\b/i.test(text)) return []
+  const at = await dive.pointed
+  if (!at || at.x === undefined || (dive.leftAt && Math.hypot(at.x - dive.leftAt.x, at.y - dive.leftAt.y) < 6)) return []
+  const { bounds, width, height } = screen.info
+  const [x, y] = [(at.x - bounds.x) / bounds.width, (at.y - bounds.y) / bounds.height]
+  if (x < 0 || y < 0 || x > 1 || y > 1) return []
+  return [`His mouse is at ${Math.round(x * width)},${Math.round(y * height)}${at.name ? `, on "${at.name.slice(0, 80)}"` : ''}. Use that only when his words point at something`]
 }
 
 /** Claude has finished its command, or was cut off. */
@@ -252,6 +277,7 @@ async function endTurn() {
   turn = false
   handed = false
   idleSince = Date.now()
+  void askAx('pointer').then((at) => (dive.leftAt = at))
 }
 
 export let session = null

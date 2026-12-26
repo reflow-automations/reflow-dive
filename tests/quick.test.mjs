@@ -114,3 +114,13 @@ test('anything more goes to Claude', () => {
   const more = ['Open de mail van Jan', 'Open Slackbot', 'Open', 'Is Slack open?', 'Verwijder de map', 'Scroll naar het hoofdstuk over beveiliging', 'Stuur Jan een bericht', 'Open Excel', 'Open de laatste mail', 'Sluit Slack', 'Sluit dit venster', 'Sluit alles', 'Sluit alle tabbladen', 'Ga terug naar de vorige versie', 'Ga terug naar de chat met Berry', 'Kopieer de tekst uit de mail', 'Kopieer dit en plak het in Slack', 'Plak dat in Slack', 'Bewaar de foto in downloads', 'Zoek op YouTube naar n8n en speel de eerste af', 'Zet de vergadering op morgen', 'Zet het geluid van Slack uit', 'Hoe zet ik het geluid uit?', 'Wat is het volgende nummer?', 'Zachter schrijven', 'Typ harder', 'Typ geluid uit', 'Maak het groter', 'Groter', 'Stop', 'Wacht even', 'Ja', 'Nee', 'Nee, terug', 'Kun je mij horen?', 'Kan je dit samenvatten?', 'Wil je Berry antwoorden?', 'Pak de tweede', 'Pak die foto', 'Toon de foto', 'Ga naar het tabblad van Vercel', 'Ga naar de laatste mail', 'Ga naar beneden in de lijst en klik op Jan', 'Start de video', 'Start een nieuwe chat in Claude Code', 'Nieuwe mail', 'Nieuw document', 'Nieuwe notitie', 'Vernieuw het wachtwoord', 'Minimaliseer Slack', 'Vergrendel de deur', 'Selecteer alles en maak het vet', 'Terug naar Slack', 'Microfoon testen', 'Luister naar de opname', 'Speel de opname van Jan af', 'Volgende', 'Vorige', 'Nog een mail', 'Nog een keer proberen met Berry', 'Open Slack niet', 'Niet scrollen']
   for (const text of more) assert.equal(quick(text), null, text)
 })
+
+test('single keys, zooming and a full window go at once', () => {
+  const step = (text) => quickSteps(text)?.[0]
+  assert.deepEqual(step('Druk op escape'), { keys: ['Escape'] })
+  assert.deepEqual(step('Zoom een stukje in'), { keys: ['Ctrl', '='] })
+  assert.deepEqual(step('Pagina omlaag'), { keys: ['PageDown'] })
+  assert.deepEqual(step('Maximaliseer dit venster'), { arrange: { to: 'full' } })
+  assert.equal(quickSteps('Zoom in op het gezicht van de man links'), null)
+  assert.equal(quickSteps('Druk op enter'), null)
+})

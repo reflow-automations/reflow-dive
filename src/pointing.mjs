@@ -32,6 +32,7 @@ export function toDeskDive(step) {
   return { action: step.click ? { click: { target, button, count } } : { scroll: { target, delta: amount } } }
 }
 
+export const ADMIN = 'BLOCKED: this program runs as administrator, and Windows lets no other program click or type in it. Tell him that he has to do this himself. Nothing was done'
 export const NO_MONEY = 'BLOCKED: buying and paying is not done from a phone. The user has to do that at the computer. Nothing was clicked'
 
 /**
@@ -96,6 +97,7 @@ export async function click(details, at, item) {
   const strict = dive.source === 'phone'
   // What is really there now, and what the list said. Either one can make it risky.
   const found = await askAx('at', at)
+  if (found?.admin) throw new Error(ADMIN)
   const still = async () => {
     const now = await askAx('at', at)
     return now?.name === found?.name && now?.kind === found?.kind && now?.process === found?.process
@@ -142,7 +144,10 @@ export async function click(details, at, item) {
   // to know what is really going to be pressed.
   const same = (a, b) => a.toLowerCase().includes(b.toLowerCase()) || b.toLowerCase().includes(a.toLowerCase())
   // In a web page it is not certain what is on top, so there the risky name always comes first.
-  if (item?.name && there.name && !same(item.name, there.name)) dive.otherThing = true
+  if (item?.name && there.name && !same(item.name, there.name)) dive.otherThing = `"${there.name.slice(0, 60)}" lay on that spot and not only "${item.name.slice(0, 60)}", so look whether the right one was pressed.`
+  // "OK" says yes to whatever its window asks. When all of its words can be read and are harmless,
+  // there is nothing to ask.
+  if (needs && needs === real.name && risk.saysYes(needs) && there.class === '#32770' && !under.length && !inner && risk.plainQuestion((await askAx('dialog', { hwnd: there.hwnd }))?.text)) needs = null
   if (needs && item?.name && there.name && !same(item.name, there.name)) {
     const onTop = needs === there.name || (needs === item.name && !there.under)
     needs = onTop ? `${there.name} (dat ligt over ${item.name})` : `${needs} (daar staat ook ${there.name})`

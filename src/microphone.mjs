@@ -127,6 +127,7 @@ function utterances(onUtterance) {
       const mine = (early = { words: whisperTranscribe(wav(Buffer.concat(clip)), 'audio/wav', likelyWords()) })
       mine.words.then(({ text }) => Object.assign(mine, { text, means: pauseMeans(text) }), () => Object.assign(mine, { failed: true }))
       lookAhead()
+      if (WINDOWS && !dive.busy) dive.pointed = askAx('pointer')
     }
     // While the words are on their way there is nothing to win by ending it.
     const enough = !early || early.failed ? END : early.means === undefined ? LATEST : { over: EARLY, 'not finished': LATEST }[early.means] ?? END
@@ -188,11 +189,13 @@ export const startListening = () =>
   openMicrophone(
     utterances((clip, begun, ended, tail, brief) => {
       const [mine, during] = [dive.stops, listOf]
+      // Behind a locked screen nobody is talking to the computer.
+      const locked = WINDOWS ? askAx('locked') : null
       const write = (sound) => whisperTranscribe(sound, 'audio/wav', likelyWords())
       const whole = () => (Buffer.isBuffer(clip) ? write(clip) : clip)
       // "Ga naar de", a pause, "stop": those last words stand on their own.
       const alone = ({ text }) => isStop(text) || dutch.corrects(text) || dutch.meansNo(text)
       const words = tail ? write(tail).then((last) => (alone(last) ? last : whole()), whole) : whole()
-      words.then(({ text, sure }) => (dutch.isNoise(text) || (brief && !(sure > BADLY && (isStop(text) || dutch.meansNo(text) || approves(text)))) ? undefined : handle(text, { mine, saidAt: begun, during, ended, sure })), (err) => say(`  Could not hear that: ${err.message}`))
+      words.then(async ({ text, sure }) => ((await locked)?.locked || dutch.isNoise(text) || (brief && !(sure > BADLY && (isStop(text) || dutch.meansNo(text) || approves(text)))) ? undefined : handle(text, { mine, saidAt: begun, during, ended, sure })), (err) => say(`  Could not hear that: ${err.message}`))
     }),
   )

@@ -1,4 +1,5 @@
-// Modified by the Claude Dive project (2026): Return can confirm a review.
+// Modified by the Claude Dive project (2026): Return can confirm a review. Signs such as ? and >
+// press Shift as well, and swapped mouse buttons are taken into account.
 use std::cell::{Cell, OnceCell};
 use std::sync::mpsc;
 
@@ -71,6 +72,8 @@ fn absolute(pixel: i32, origin: i32, extent: u32) -> Result<i32, DesktopError> {
 }
 
 pub(super) fn move_to(x: i32, y: i32) -> Result<(), DesktopError> {
+    // Held until the event is sent: with displays of different scale Windows counts otherwise.
+    let _pixels = gdi::PhysicalPixels::enter().map_err(backend)?;
     let bounds = gdi::workspace().map_err(backend)?;
     mouse(
         absolute(x, bounds.x, bounds.width)?,
@@ -81,6 +84,17 @@ pub(super) fn move_to(x: i32, y: i32) -> Result<(), DesktopError> {
 }
 
 pub(super) fn button(button: MouseButton, pressed: bool) -> Result<(), DesktopError> {
+    // SendInput presses the button of the hardware. For someone who swapped them, that is the other.
+    let swapped = unsafe {
+        windows_sys::Win32::UI::WindowsAndMessaging::GetSystemMetrics(
+            windows_sys::Win32::UI::WindowsAndMessaging::SM_SWAPBUTTON,
+        )
+    } != 0;
+    let button = match button {
+        MouseButton::Left if swapped => MouseButton::Right,
+        MouseButton::Right if swapped => MouseButton::Left,
+        other => other,
+    };
     let flags = match (button, pressed) {
         (MouseButton::Left, true) => MOUSEEVENTF_LEFTDOWN,
         (MouseButton::Left, false) => MOUSEEVENTF_LEFTUP,
@@ -178,8 +192,56 @@ fn is_extended_key(vk: u16, scan_code: u32) -> bool {
     ) || scan_code >> 8 == 0xe0
 }
 
+/// The keys a sign needs with it on this keyboard, from the answer of `VkKeyScanW`. AltGr is Ctrl+Alt.
+fn needed_with(code: i16) -> Vec<u16> {
+    let with = (code as u16) >> 8;
+    if code == -1 || with & !7 != 0 {
+        return Vec::new();
+    }
+    [(2, VK_CONTROL), (4, VK_MENU), (1, VK_SHIFT)]
+        .into_iter()
+        .filter(|(bit, _)| with & bit != 0)
+        .map(|(_, vk)| vk)
+        .collect()
+}
+
+/// The keys that were pressed along with a sign, to let go of exactly those.
+static ALONG: std::sync::Mutex<Vec<(String, Vec<u16>)>> = std::sync::Mutex::new(Vec::new());
+
 pub(super) fn key(key: &str, pressed: bool) -> Result<(), DesktopError> {
-    let vk = virtual_key(key).ok_or_else(|| DesktopError::InvalidInput(key.to_owned()))?;
+    let sign = key.len() == 1 && !key.as_bytes()[0].is_ascii_alphanumeric();
+    if !sign {
+        return stroke(key, None, pressed);
+    }
+    if pressed {
+        let code = unsafe { VkKeyScanW(u16::from(key.as_bytes()[0])) };
+        let along: Vec<u16> = needed_with(code)
+            .into_iter()
+            .filter(|vk| unsafe { GetAsyncKeyState((*vk).into()) } >= 0)
+            .collect();
+        ALONG.lock().unwrap().push((key.to_owned(), along.clone()));
+        for vk in along {
+            stroke(key, Some(vk), true)?;
+        }
+        return stroke(key, None, true);
+    }
+    let along = {
+        let mut all = ALONG.lock().unwrap();
+        let at = all.iter().rposition(|(name, _)| name == key);
+        at.map(|at| all.remove(at).1).unwrap_or_default()
+    };
+    // All of them come up, also when one of the others is refused.
+    let mut result = stroke(key, None, false);
+    for vk in along.into_iter().rev() {
+        result = result.and(stroke(key, Some(vk), false));
+    }
+    result
+}
+
+fn stroke(key: &str, other: Option<u16>, pressed: bool) -> Result<(), DesktopError> {
+    let vk = other
+        .or_else(|| virtual_key(key))
+        .ok_or_else(|| DesktopError::InvalidInput(key.to_owned()))?;
     let code = unsafe { MapVirtualKeyW(vk.into(), MAPVK_VK_TO_VSC_EX) };
     let mut flags = if pressed { 0 } else { KEYEVENTF_KEYUP };
     if is_extended_key(vk, code) {
@@ -574,6 +636,14 @@ mod tests {
             })
             .count();
         assert_eq!(taps, 2);
+    }
+
+    #[test]
+    fn a_sign_takes_the_keys_it_needs_along() {
+        assert_eq!(needed_with(0x01bf), [VK_SHIFT]); // ? on a keyboard for English
+        assert_eq!(needed_with(0x00bf), Vec::<u16>::new()); // /
+        assert_eq!(needed_with(0x0632), [VK_CONTROL, VK_MENU]); // AltGr
+        assert_eq!(needed_with(-1), Vec::<u16>::new());
     }
 
     #[test]

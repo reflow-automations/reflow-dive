@@ -413,6 +413,22 @@ const scenarios = {
     assert.equal(motor.asked, 'Klik: Verzenden')
     assert.deepEqual(hand.did.map(({ click, wheel, hover, steps, sideways, hold }) => (click ? `click ${hold}` : wheel ? `wheel ${steps}${sideways ? ' sideways' : ''}${hold ? ` ${hold}` : ''}` : `hover ${hover}`)), ['click Ctrl', 'wheel 3 Ctrl', 'wheel 5 sideways', 'hover 200,200'])
   },
+  async 'the same steps that changed nothing are not done again'() {
+    const told = []
+    screen.items = [button('Laden')]
+    screen.effect = () => {}
+    dive.lookNames()
+    await wait(60)
+    claude.brain = async (words, use) => {
+      for (let i = 0; i < 3; i++) told.push(await use([{ click_name: { name: 'Laden' } }]))
+      return 'Het lukt niet.'
+    }
+    await voice('Laad de gegevens nog een keer in voor mij.')
+    await quiet()
+    assert.match(told[0], /NOTHING CHANGED/)
+    assert.match(told[1], /^Not done again/)
+    assert.equal(motor.did.filter((what) => what === 'click Laden').length, 2)
+  },
   async 'yes, please is a yes'() {
     screen.items = [button('Verzenden')]
     dive.lookNames()

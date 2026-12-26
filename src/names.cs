@@ -35,6 +35,9 @@
 //   {"id":19,"cmd":"set","name":"...","to":"30%"}  put a slider at a number or a percentage, or choose in
 //                                          a list. {bar:[left,top,right,bottom]} when it does not let itself
 //   {"id":20,"cmd":"list","where":"bar"}   the names in the taskbar, its hidden icons and notifications
+//   {"id":22,"cmd":"pointer"}              where the mouse is, and the same as "at" for that spot
+//   {"id":23,"cmd":"dialog","hwnd":".."}   all words of that small question window: {text}. Only for
+//                                          a real dialog of Windows, where nothing else can be mixed in
 //   {"id":21,"cmd":"spots","at":[[1,2],[3,4]]}  the same as "at" for many places, for a drawing: {spots:[...]}
 //
 // "id" is always the number of the question, so the id of a window is called hwnd in a question.
@@ -764,6 +767,7 @@ static class Names
         if (reply.ContainsKey("error")) return reply;
         reply["role"] = "";
         reply["label"] = "";
+        if (Admin(front)) reply["admin"] = true;
         var about = Within(700, delegate
         {
             var element = Focused(front);
@@ -798,6 +802,42 @@ static class Names
 
     /// What a click here would press. The mouse often lands on the text or icon inside a
     /// button, so its parents are asked too. An empty name means nobody can tell.
+    [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+    [DllImport("advapi32.dll")] static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+
+    /// Windows takes the input for a program that runs as administrator, and drops it without a word.
+    static bool Admin(IntPtr hwnd)
+    {
+        IntPtr process = OpenProcess(0x1000, false, Pid(hwnd)), token;
+        if (process == IntPtr.Zero) return false;
+        bool mine = OpenProcessToken(process, 8, out token);
+        if (mine) CloseHandle(token);
+        CloseHandle(process);
+        return !mine;
+    }
+
+    static Reply Pointer()
+    {
+        POINT at;
+        if (!GetCursorPos(out at)) return Problem("no mouse");
+        var there = Under(at.X, at.Y);
+        there["x"] = at.X;
+        there["y"] = at.Y;
+        return there;
+    }
+
+    static Reply Dialog(string id)
+    {
+        long number;
+        var front = long.TryParse(id, out number) ? new IntPtr(number) : GetForegroundWindow();
+        if (Class(front) != "#32770") return Problem("no dialog of Windows is in front");
+        var all = new List<string> { Title(front) };
+        foreach (AutomationElement one in AutomationElement.FromHandle(front).FindAll(TreeScope.Descendants, System.Windows.Automation.Condition.TrueCondition)) if (one.Current.Name != "") all.Add(one.Current.Name);
+        // Too much to be only a question, such as a window to choose a file.
+        return all.Count > 40 ? Problem("that is no simple question") : new Reply { { "text", string.Join("\n", all) } };
+    }
+
     /// What a press here goes to, with the window that gets it.
     static Reply Under(double x, double y)
     {
@@ -805,6 +845,7 @@ static class Names
         var window = GetAncestor(WindowFromPoint(new POINT { X = (int)x, Y = (int)y }), 2);
         there["hwnd"] = window.ToInt64().ToString();
         there["class"] = Class(window);
+        if (Admin(window)) there["admin"] = true;
         return there;
     }
 
@@ -1804,6 +1845,8 @@ static class Names
             case "minimize": return Minimize();
             case "microphone": return Microphone();
             case "at": return Within(1200, delegate { return Under(Convert.ToDouble(x), Convert.ToDouble(y)); });
+            case "pointer": return Within(1200, Pointer);
+            case "dialog": return Within(1200, delegate { return Dialog(Convert.ToString(given("hwnd"))); });
             case "spots": return Within(1700, delegate { return Spots(given("at")); });
             case "arrange": return Arrange(Convert.ToString(given("hwnd")), given("to") as string ?? "");
             case "set": return Within(1700, delegate { return Set(name as string ?? "", given("kind") as string, Convert.ToString(given("to"), System.Globalization.CultureInfo.InvariantCulture)); });

@@ -225,9 +225,19 @@ impl Driver for Win32Desktop {
     }
 
     async fn type_text(&self, text: &str) -> Result<(), DesktopError> {
+        // Claude Dive: another window can jump to the front halfway, such as a chat. The rest of the
+        // text is not for that one.
+        let front = || unsafe { GetForegroundWindow() } as usize;
+        let window = front();
         for (index, ch) in text.chars().enumerate() {
             if index > 0 {
                 tokio::time::sleep(TEXT_CHAR_GAP).await;
+                if front() != window {
+                    return Err(DesktopError::Backend(format!(
+                        "another window came to the front, so typing stopped after {index} of {} characters",
+                        text.chars().count()
+                    )));
+                }
             }
             input::type_char(ch)?;
         }

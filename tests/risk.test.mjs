@@ -155,3 +155,11 @@ test('taking back a file action asks, taking back typing does not', () => {
   assert.equal(chordDoes(['ctrl', 'z'], { process: 'notepad', app: 'Notepad', role: 'AXTextArea' }), null)
   assert.equal(chordDoes(['ctrl', 'z'], { ...folder, role: 'AXTextArea' }), null)
 })
+
+test('OK asks nothing when its window asks something harmless', async () => {
+  const { plainQuestion, saysYes } = await import('../src/risk.mjs')
+  for (const name of ['OK', 'Ja', 'Yes']) assert.ok(saysYes(name), name)
+  for (const name of ['Verwijderen', 'Verzenden', 'Afsluiten']) assert.ok(!saysYes(name), name)
+  for (const text of ['Notities\nHet zoeken is klaar. Er zijn 12 resultaten gevonden.\nOK', 'Paint\nWilt u de wijzigingen opslaan in Naamloos?\nJa\nNee\nAnnuleren']) assert.ok(plainQuestion(text), text)
+  for (const text of ['', 'OK', 'Fout\nOK', 'Bestand verwijderen\nWeet u zeker dat u dit bestand wilt verwijderen?\nJa\nNee', 'Opslaan als\nHet bestand bestaat al. Wilt u het overschrijven?\nJa\nNee', 'Wilt u dit programma installeren?\nJa', 'Akkoord met de licentievoorwaarden van dit programma?\nOK', 'Windows opnieuw opstarten om door te gaan?\nJa', 'Setup.exe openen vanaf een onbekende plek?\nJa']) assert.ok(!plainQuestion(text), text)
+})

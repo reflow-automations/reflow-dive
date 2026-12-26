@@ -339,6 +339,10 @@ impl<D: Driver> Action<'_, D> {
             Primitive::Scroll { target, delta } => {
                 self.glide_to(id, target.to_pixel(bounds)?, &monitors)
                     .await?;
+                // Claude Dive: Chrome can count the first step twice when the pointer has just arrived.
+                #[cfg(target_os = "windows")]
+                self.wait_until(Instant::now() + Duration::from_millis(80))
+                    .await?;
                 tokio::task::yield_now().await;
                 self.check()?;
                 self.resolve_current(id)?;

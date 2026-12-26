@@ -6,7 +6,7 @@ import { dropDraft, showDraft, yesFirst } from './asking.mjs'
 import { actsFor, holdKeyNeeds } from './hands.mjs'
 import { byHands } from './handwork.mjs'
 import { deskdive } from './motor.mjs'
-import { act, NO_MONEY, toDeskDive } from './pointing.mjs'
+import { act, ADMIN, NO_MONEY, toDeskDive } from './pointing.mjs'
 import { askAx } from './reader.mjs'
 import * as risk from './risk.mjs'
 import { isInField } from './settle.mjs'
@@ -151,6 +151,7 @@ export async function typeStep(step) {
   if (WINDOWS && dive.expected && front && front.process !== dive.expected) {
     throw new Error(`BLOCKED: ${front.app || front.process} jumped to the front, so nothing was typed. Go back to the right window first`)
   }
+  if (front?.admin && !(step.keys && win.switchesWindow(step.keys))) throw new Error(ADMIN)
   if (front?.password && step.type !== undefined) throw new Error('BLOCKED: this is a password field. The user has to type that. Nothing was typed')
   const chord = step.keys?.map((key) => key.toLowerCase())
   // Escape closes the window with notifications, and types nothing.

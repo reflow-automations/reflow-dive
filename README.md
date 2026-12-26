@@ -116,5 +116,10 @@ Run `autostart.ps1 -Uit`, close Dive, and delete `~\.claude-dive`.
   here, see [CHANGES.md](CHANGES.md).
 - [faster-whisper](https://github.com/SYSTRAN/faster-whisper): speech to text.
 
+Lessons, but no code, came from reading other open programs of this kind:
+[opensky](https://github.com/saadkamal/opensky), [localdive](https://github.com/EschatiaLabs/localdive),
+[divemakeup](https://github.com/web-casa/divemakeup), [WinFall](https://github.com/Cogntix/winfall) and
+[StarDive](https://github.com/starixs/StarDive). They are worth a look too, also if you do not speak Dutch.
+
 [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE), as you like. See [NOTICE](NOTICE) and
 [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES).
