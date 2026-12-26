@@ -10,14 +10,16 @@ use tiny_skia::{FillRule, LineCap, LineJoin, Paint, Path, PathBuilder, Pixmap, S
 use super::*;
 use crate::ui_copy::*;
 
-const INK: Color = Color::rgb(244, 241, 234);
-const MUTED: Color = Color::rgb(156, 160, 168);
-const ACCENT: Color = Color::rgb(217, 78, 40);
+// Claude Dive: the colours of Reflow. Dark letters on the orange, or they cannot be read.
+const INK: Color = Color::rgb(244, 244, 245);
+const MUTED: Color = Color::rgb(161, 161, 170);
+const ACCENT: Color = Color::rgb(247, 149, 29);
+const ON_ACCENT: Color = Color::rgb(2, 6, 23);
 const GLASS_GLOW: Color = Color::rgb(125, 211, 252);
 const GLASS_LINE: Color = Color::rgb(240, 249, 255);
 const SOFT_SHADOW: Color = Color::rgb(15, 23, 42);
-const DARK: Color = Color::rgba(20, 21, 24, 248);
-const RIM: Color = Color::rgba(47, 50, 56, 220);
+const DARK: Color = Color::rgba(19, 28, 43, 248);
+const RIM: Color = Color::rgba(51, 65, 85, 220);
 const WHITE: Color = Color::rgb(255, 255, 255);
 
 pub struct RenderedScene {
@@ -489,7 +491,7 @@ impl Renderer {
         if let Some(input) = layout.editor
             && let Some(bg) = rounded(input, 12.0 * s)
         {
-            fill(p, &bg, Color::rgb(30, 32, 37));
+            fill(p, &bg, Color::rgb(26, 35, 50));
             if editing {
                 stroke(p, &bg, ACCENT, 1.5 * s);
             }
@@ -524,9 +526,9 @@ impl Renderer {
         let s = layout.scale;
         for (rect, label, background, foreground) in [
             (layout.stop, BTN_STOP, Color::rgb(200, 30, 30), WHITE),
-            (layout.resume, BTN_RESUME, ACCENT, WHITE),
-            (layout.confirm, BTN_CONFIRM, INK, Color::rgb(20, 21, 24)),
-            (layout.cancel, BTN_CANCEL, Color::rgb(39, 42, 48), INK),
+            (layout.resume, BTN_RESUME, ACCENT, ON_ACCENT),
+            (layout.confirm, BTN_CONFIRM, INK, Color::rgb(2, 6, 23)),
+            (layout.cancel, BTN_CANCEL, Color::rgb(42, 51, 68), INK),
         ] {
             let Some(rect) = rect else { continue };
             if let Some(bg) = rounded(rect, 12.0 * s) {

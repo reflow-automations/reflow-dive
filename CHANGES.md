@@ -33,7 +33,7 @@ License asks.
 | `src/desktop/macos/monitor.rs` | During a review, catches a plain Return so it does not also reach the app behind. |
 | `src/mcp.rs`, `src/control/mod.rs` | For a host program that opts in: it can pass on the user's own approval or pause, and receives what is typed into the bar. These are not tools, so no model can call them. |
 | `src/interactive.rs` | Handles the new event for typed text. |
-| `src/ui_copy.rs` | The bar says "Ask Claude Dive to do something...". |
+| `src/ui_copy.rs`, `src/overlay/render.rs` | The name in the bar, and the colours of Reflow. |
 | `src/overlay/bar.rs` (new), `src/overlay/mod.rs` | For a host program that opts in with `DESKDIVE_BAR_FILE`: the Pill can be moved and shown in three sizes, kept in that file. A review, a pause, typing and the stopped state always get the full Pill, and Stop is always shown while an action runs. Includes tests. |
 | `src/overlay/layout.rs`, `src/overlay/render.rs` | The layout carries the size buttons, which are drawn as − and +. |
 | `src/overlay/native.rs` | Applies the chosen size and spot, and handles a press being let go. A press on the Mini dot opens the Pill instead of starting to type. |

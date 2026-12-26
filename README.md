@@ -1,5 +1,9 @@
 # Reflow Dive
 
+![Reflow Dive: praat Nederlands tegen je Windows-pc, en hij doet het](assets/reflow-dive.png)
+
+*The house and the sun were drawn by Reflow Dive itself, in Paint, on two commands.*
+
 **A free alternative to OpenAI's Skydive, for Windows, that works with your own Claude.** Made by
 [Reflow Automations](https://reflowautomations.nl).
 
@@ -123,4 +127,5 @@ Lessons, but no code, came from reading other open programs of this kind:
 [StarDive](https://github.com/starixs/StarDive). They are worth a look too, also if you do not speak Dutch.
 
 [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE), as you like. See [NOTICE](NOTICE) and
-[THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES).
+[THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES). The name and logo of Reflow are not part of that licence: give your
+own version a name of its own.

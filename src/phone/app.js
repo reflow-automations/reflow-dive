@@ -605,7 +605,7 @@ function waves() {
     pen.clearRect(0, 0, canvas.width, canvas.height)
     if (!holding || !meter) return
     meter.getByteFrequencyData(data)
-    pen.fillStyle = '#fff'
+    pen.fillStyle = '#020617'
     for (let i = 0; i < 24; i++) {
       const height = Math.max(3, (data[i * 2] / 255) * canvas.height)
       pen.fillRect(i * 10 + 2, (canvas.height - height) / 2, 6, height)
