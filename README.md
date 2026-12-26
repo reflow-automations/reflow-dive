@@ -1,0 +1,107 @@
+# Dive for Windows
+
+Talk to your Windows PC and it does what you say. "Open n8n and find the invoice workflow", "put
+Slack on the left", "draw a house in Paint", "answer Sanne that Thursday is fine". It sees your
+screen and uses the mouse and keyboard, as you would.
+
+**It listens and answers in Dutch.** English commands partly work. There is no full English version yet.
+
+> **Unofficial, and early.** Powered by Claude, but not made or endorsed by Anthropic, OpenAI or
+> the DeskDive project. It was made for one PC with Windows 11. Nobody has tried it on many
+> others. Use it at your own risk, and stay with it while it works.
+
+This is a Windows version of [Claude Dive](https://github.com/charlesdove977/claude-dive) for the Mac,
+by Charles Dove. For a Mac, use that one. Some folders and settings here still have the old name.
+
+## In het kort
+
+Praat Nederlands tegen je Windows-pc. Hij klikt, typt, tekent en opent wat jij zegt. Voor versturen,
+verwijderen en betalen vraagt hij eerst je ja. Je gebruikt je eigen Claude: jouw account, jouw kosten.
+
+## Your own Claude
+
+Nobody shares an account. There is no key and no login in this code.
+
+- It runs the Claude Code that **you** installed and signed in to. Everything counts for **your** account.
+- It never asks for, reads or stores your Claude login.
+- **With an API key:** set `CLAUDE_DIVE_USE_API_KEY` to `1` and `ANTHROPIC_API_KEY` to your key in your
+  own Windows variables. Without the first one a key is never used, so it cannot cost money by surprise.
+
+Anthropic asks makers of programs with the Claude Agent SDK to use API keys, and does not let them
+offer the login of claude.ai in their program. Read
+[their rules](https://code.claude.com/docs/en/legal-and-compliance) and decide what fits you.
+
+## Install
+
+You need 64-bit Windows 10 or 11, a microphone, and a Claude account or API key. Allow about
+10 GB of space and some patience: it builds the motor from source.
+
+```powershell
+git clone https://github.com/reflow-automations/dive-windows
+cd dive-windows
+powershell -ExecutionPolicy Bypass -File install.ps1
+```
+
+It shows what it will install and asks first. It needs no administrator rights, and puts
+everything in `~\.claude-dive`. Its own downloads have a fixed version and a hash, and it does not update
+itself. When they are missing, Node.js and ffmpeg come from winget and Claude Code from Anthropic. Those have
+no hash of ours, and Claude Code does update itself.
+
+1. Run `claude` once and sign in.
+2. Open a new window and run `dive`.
+3. Talk. **"Stop"** stops it. So does touching the mouse. Ctrl+Alt+M turns the microphone on or off.
+
+A video card from NVIDIA makes the listening much better: run `videokaart.ps1`. To start with Windows,
+run `autostart.ps1`, and `autostart.ps1 -Uit` to undo that.
+
+## What goes where
+
+- Speech becomes text on your own PC. The sound is not sent anywhere.
+- What you said, **pictures of your screen**, names of buttons and titles of open windows go to Claude,
+  with each command. Close what is private first.
+- It keeps no conversations. A log of its steps is in `~\.claude-dive\log.txt`, on your PC only. The
+  text that it types can be in there too.
+
+## Safety
+
+- It asks for your yes before it sends, deletes, buys or starts an unknown program.
+- It does not type in terminals, the Start menu, the Run box or password fields.
+- Touching the mouse or keyboard pauses it.
+
+**This is a safety net, not a wall.** A button without a name can slip through, and a page or a mail can
+try to mislead Claude. With the microphone on, anybody in the room can give commands and say yes.
+Do not use it on a PC where a mistake costs a lot.
+
+## Your own names and sites
+
+In `~\.claude-dive\namen.txt`, one on each line:
+
+```
+n8n = https://n8n.example.com
+excel = LibreOffice Calc
+nooit tonen = 1Password
+```
+
+## From your phone
+
+It works over your own [Tailscale](https://tailscale.com) network, never on the open internet. Type
+`telefoon aan` in the window of Dive, open the address on your phone, and fill in the code.
+
+## Tests
+
+`npm ci`, then `node --test tests/`. They touch nothing on the computer. `tests/opdrachten.mjs` gives Claude spoken commands on
+made-up screens, and uses your Claude account. See its [README](tests/opdrachten/README.md).
+
+## Remove it
+
+Run `autostart.ps1 -Uit`, close Dive, and delete `~\.claude-dive`.
+
+## Credits
+
+- [Claude Dive](https://github.com/charlesdove977/claude-dive) by Charles Dove.
+- [DeskDive](https://github.com/lymvista/DeskDive) by the DeskDive contributors: seeing, clicking and typing. Changed
+  here, see [CHANGES.md](CHANGES.md).
+- [faster-whisper](https://github.com/SYSTRAN/faster-whisper): speech to text.
+
+[MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE), as you like. See [NOTICE](NOTICE) and
+[THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES).

@@ -1,0 +1,120 @@
+/**
+ * Dutch: the words for yes, stop and go on, and what the bar says. The English words keep
+ * working next to them, because people mix the two.
+ */
+
+import { WINDOWS } from './windows.mjs'
+
+/** nl or en. Speech is recognised in this language. English app names in Dutch are fine. */
+export const LANGUAGE = process.env.CLAUDE_DIVE_LANGUAGE ?? (WINDOWS ? 'nl' : 'en')
+export const DUTCH = LANGUAGE === 'nl'
+
+/** Picks the text for the language in use. */
+export const t = (english, dutch) => (DUTCH ? dutch : english)
+
+const words = (text) => (DUTCH ? text.split(' ') : [])
+
+/** "Oké" and "oke" are the same word. */
+export const unaccented = (text) => text.normalize('NFD').replace(/\p{M}/gu, '')
+
+// Every word of an approval has to be on one of these lists, so "ja maar verander de datum",
+// "nee", "niet doen" and "stuur het naar Bob" are not approvals.
+export const APPROVING = words('ja jep jawel jazeker akkoord bevestig bevestigd bevestigen goedgekeurd verstuur versturen verzend verzenden stuur')
+// Not "top": one letter away from "stop". Not "mooi", "best" or "klopt": remarks.
+export const SOFT = words('oke prima goed zeker perfect tuurlijk natuurlijk graag absoluut')
+export const FILLER = words('ik je jij u we kan kun mag wil wel dan nu en dus even gewoon het dat dit die de wat hem haar getypt typte zei tekst bericht voor mij me uh eh uhm nou hoor druk op is alles ziet eruit klinkt om te toestemming gang alsjeblieft precies klopt weten yes verwijder verwijderen wis wissen weggooien sluit af afsluiten klik betaal betalen')
+
+/**
+ * "Doe maar" is a yes, but "ja, maar" is the start of an objection that was cut off. So
+ * "maar" only counts right after a verb.
+ */
+export const withoutMaar = (text) =>
+  DUTCH ? text.replace(/\b(doe|stuur|verstuur|versturen|verzend|verzenden|bevestig|ga|verwijder|verwijderen|wis|wissen|weggooien|sluit|klik|betaal)((?: (?:het bericht|dat bericht|de tekst|die tekst|het|dat|hem|ze|die))?) maar\b(?! (?:niet|eerst|wel))/g, '$1$2') : text
+
+export const goesAhead = (text) => DUTCH && /^(?:(?:ja|yes|oke|nou|gewoon|dan|nu|hoor|graag|prima|is goed) )*(?:doe(?: (?:het|dat|die))?|ga je gang|(?:dat )?is (?:goed|prima|oke))(?: (?:nu|even|dan))*$/.test(text)
+
+/**
+ * It begins as a yes, and one word of it is not known. Then it is no yes and no no either: the
+ * question stays, and he is asked to say it again.
+ */
+export const nearlyYes = (text) => /^(?:ja|jawel|jep|yes|oke|prima|graag)\b/.test(calm(text)) && !/\b(?:maar|niet|geen|eerst|alleen|wacht|nee|anders|liever|behalve|want|en dan|en)\b/.test(calm(text)) && calm(text).split(' ').length <= 6
+
+/** "Is het goed" is a question, also when the question mark was not heard. */
+export const asks = (first) => DUTCH && ['is', 'mag', 'kan', 'kun', 'zal', 'wil', 'klinkt', 'ziet', 'wat'].includes(first)
+
+/** A plain no to something that is waiting. "Nou ja" is not a yes either. */
+const NO = /^(?:(?:oh|o|ho|oke|ok|nou|ja)[ ,]+)*(?:nee|neen|no|nope|toch niet|liever niet|niet doen|maar niet|doe (?:het|dat|maar)? ?(?:maar )?niet|niet (?:versturen|verzenden|verwijderen|wissen|klikken|betalen)|don'?t|do not|cancel|annuleer|annuleren|laat maar)\b/
+const calm = (text) => unaccented(text).toLowerCase().replace(/[.!]/g, ' ').replace(/\s+/g, ' ').trim()
+export const meansNo = (text) => NO.test(calm(text))
+
+/** Nothing but a no. "Nee, klik op annuleren" also holds a new command. */
+const POLITE = /^(?:(?:dank je(?: wel)?|dankjewel|bedankt|doen|hoor|joh|toch|maar|nu|even|dat|dit|het|niet|nog|sorry|alsjeblieft|please|thanks?|thank you|send it|do it|do that)(?:[ ,]+|$))*$/
+export function onlyNo(text) {
+  let rest = calm(text)
+  while (NO.test(rest)) rest = rest.replace(NO, '').replace(/^[ ,]+/, '')
+  return POLITE.test(rest)
+}
+
+/**
+ * "Nee, die andere", "niet die", "ik bedoel Berry": what runs now is the wrong thing. Said while
+ * a job runs, it breaks that job off at once. Only at the start of a sentence.
+ */
+const BEFORE = String.raw`(?:(?:oh|o|oke|ok|okay|sorry|nou|ja|he|hey|hee|claude|wacht|stop|ho)[ ,]+)*`
+const WRONG = String.raw`(?:nee|neen|nope|no|fout|wrong|(?:die |dat |deze )?niet|niet (?:die|dat|deze|dit|zo|daar|hier)|dat (?:bedoel|bedoelde) ik niet|(?:dat|die|dit) is (?:niet goed|fout|verkeerd|de verkeerde|niet de goede)|(?:de )?verkeerde?(?: \w+)?|toch niet|not that(?: one)?)`
+const MEANT = String.raw`(?:ik bedoel(?:de)?|i mean(?:t)?|niet \S+(?: \S+){0,3} maar)`
+const CORRECTS = new RegExp(String.raw`^${BEFORE}(?:${WRONG}(?=$|[ ,])|${MEANT}(?= \S))`)
+const OTHER_ONE = /^(?:(?:oh|o|sorry|ja|claude)[ ,]+)*(?:nee )?(?:die|dat|de|het|the) (?:andere|ander|other(?: one)?)$/
+// "Stop de muziek" and "wacht tot hij klaar is" are commands. "Stop, niet versturen" is not.
+const HOLD = /^(?:(?:oh|o|oke|ok|sorry|nou|claude)[ ,]+)*(?:stop|wacht|wait|ho)(?:,| (?:niet|met|nee|ik bedoel|not|no)\b)/
+const ONLY_WRONG = new RegExp(String.raw`^${BEFORE}(?:${WRONG}[ ,]*)+(?:(?:hoor|joh|toch|sorry|he)[ ,]*)*$`)
+export const corrects = (text) => DUTCH && !text.includes('?') && [CORRECTS, OTHER_ONE, HOLD].some((pattern) => pattern.test(calm(text)))
+/** It is wrong, and nothing about what it should have been. */
+export const onlyWrong = (text) => onlyNo(text) || ONLY_WRONG.test(calm(text))
+
+/** "Dat ging fout": keep the last command, to learn from it. */
+export const reports = (text) => DUTCH && /^(?:(?:oh|o|oke|nou|nee|he|ja|claude)[ ,]+)*(?:(?:dat|dit|die) (?:ging|gaat|liep|deed je) (?:nu )?(?:helemaal |weer )?(?:fout|mis|verkeerd|niet goed)|meld (?:een |deze )?fout)(?: (?:hoor|joh|nu|weer))*$/.test(calm(text))
+
+/** A command that waits for a text. What is said after it is that text, also when it is "nee". */
+const NO_TEXT_YET = /^(?:(?:oke|ok|claude|en|dan|nu|even)[ ,]+)*(?:(?:typ|type|schrijf|dicteer)(?: (?:maar|even|dit|het volgende|neer|terug))*(?: (?:in|aan|naar|bij) (?!het (?:engels|nederlands|duits)\b)[^,]{1,40})?|(?:antwoord|stuur|zeg)(?: (?:maar|even|het volgende|terug))*(?: (?:in|aan|naar|bij) [^,]{1,40})?|zet(?: (?:maar|even|het volgende))* neer|zet(?: (?:even|het volgende))* in [^,]{1,40})$/
+/** "Stuur Berry een berichtje", "stuur een mail aan Jan": the message itself is still to come. */
+const MESSAGE = "(?:een |n |'n )?(?:berichtje|bericht|appje|app|mailtje|mail)"
+const TO_SOMEBODY = new RegExp(`^(?:(?:oke|ok|claude|en|dan|nu|kun je|kan je|wil je)[ ,]+)*(?:(?:stuur|app|mail|schrijf|geef) (?!maar\\b|het\\b|dat\\b|dit\\b|die\\b|deze\\b|een\\b)\\S+(?: \\S+)? ${MESSAGE}|(?:stuur|schrijf|maak) ${MESSAGE} (?:naar|aan|voor) \\S+(?: \\S+)?|\\S+(?: \\S+)? ${MESSAGE} (?:sturen|schrijven))(?: (?:terug|even))?$`)
+/** With only a name behind it, that name has to look like one: "mail openen" is a whole command. */
+const NAMED = /^(?:(?:[Oo]k[eé]?|[Cc]laude|[Ee]n|[Kk]un je|[Ww]il je)[ ,]+)*(?:[Ss]tuur|[Aa]pp|[Mm]ail|[Vv]ertel|[Zz]eg tegen|[Aa]ntwoord)(?: \p{Lu}\S*){1,2}$/u
+export const waitsForText = (command) => NO_TEXT_YET.test(calm(command)) || TO_SOMEBODY.test(calm(command)) || NAMED.test(command.replace(/[.!…]+\s*$/, ''))
+
+/**
+ * A sentence that is clearly not finished, so a pause in it is only a breath: "stuur Berry een
+ * berichtje", "ga naar", "open Slack en". Words such as "aan" and "door" can end a whole one:
+ * "zet het geluid aan".
+ */
+const LOOSE_END = /(?:^| )(?:en|en dan|de|(?<!nog |scherm |nummer )een|naar|met|van|of|want|omdat|als|(?<!het )om|te|mijn|om te|(?:op|in|naar|bij|aan|van|met|voor|uit|over) het|(?:klik|druk) op|and|and then|to|the|with|of)$/
+const WHOLE = /^(?:\S+ ){0,2}(?:doe|wis|open|pak|sluit|klik op|bewaar|kopieer|herhaal|lees|stuur|verstuur|verwijder|wat is|wie is) (?:dat|die|dit)$/
+export function halfSentence(text) {
+  if (!DUTCH || /[?!]\s*$/.test(text)) return false
+  const said = calm(text).replace(/,/g, '').replace(/\s*…$/, '')
+  if (!said || WHOLE.test(said) || /^(?:stuur|verstuur|zeg)(?: (?:maar|even|nu|het|dat|dit|dan))*$/.test(said)) return false
+  if (LOOSE_END.test(said)) return true
+  // "Stuur Berry dat", but not "doe dat".
+  if (/ dat$/.test(said) && said.split(' ').length > 2) return true
+  return waitsForText(text)
+}
+
+export const GOING = words('door doorgaan verder hervat hervatten vervolg')
+export const AROUND_GO = words('ga je kan kun mag maar met weer nu oke ja claude ik zei alsjeblieft gewoon even het dan en')
+
+const DUTCH_STOP =
+  /^(?:(?:ok|oke|okay|nee|claude|nou|even|ja|ho|he|hey|hee|oh|o)[\s,.!]+)*(?:stop|stoppen|pauze|pauzeer|pauzeren|wacht|wachten|ho|hou(?:d)?(?: er)?(?: maar)?(?: mee)? op|ophouden|annuleer|annuleren|laat maar|vergeet het|genoeg)(?:\s+(?:even|eens|maar|nu|daarmee|ermee|dat|dit|het|hier|mee|alsjeblieft|een momentje|een moment|een seconde|claude|hoor|joh|nou|meteen|direct|alles|effe|ff|zitten))*(?:[\s,.!?]+(?:stop|stoppen|pauze|pauzeer|pauzeren|wacht|wachten|ho|hou(?:d)?(?: er)?(?: maar)?(?: mee)? op|ophouden|annuleer|annuleren|laat maar|vergeet het|genoeg)(?:\s+(?:even|eens|maar|nu|daarmee|ermee|dat|dit|het|hier|mee|alsjeblieft|een momentje|een moment|een seconde|claude|hoor|joh|nou|meteen|direct|alles|effe|ff|zitten))*)*[\s,.!?]*$/i
+/** "Pauze" while nothing runs is about the video. */
+export const onlyPause = (text) => DUTCH && /^(?:(?:oke|ok|claude|nou|even)[ ,]+)*(?:pauze|pauzeer|pauzeren|op pauze)(?: (?:even|maar|nu|dit|dat|alsjeblieft))*$/.test(calm(text))
+export const isDutchStop = (text) => DUTCH && DUTCH_STOP.test(unaccented(text))
+
+/** "Waar ben je?", "hoe ver ben je", "duurt het nog lang". Only asked while something runs. */
+const PROGRESS = /^(?:(?:oke|ok|claude|he|hey|en|nou|zeg|maar)[ ,]+)*(?:waar (?:ben|zit|sta) je(?: (?:nu|al|mee bezig|gebleven|precies))*|hoe ?ver (?:ben|zit|sta) je(?: (?:nu|al|ermee|daarmee|er mee))*|wat (?:doe je|ben je aan het doen|ben je nu aan het doen)(?: (?:nu|allemaal))*|hoe (?:gaat|staat) het(?: (?:ermee|er mee|ervoor|er voor|nu))*|(?:hoe lang )?duurt het nog(?: (?:lang|even))?|hoe lang (?:nog|duurt het(?: nog)?)|ben je (?:er |al |bijna |nog )*(?:klaar|bezig|er|er nog)|is het (?:al |bijna )*(?:klaar|af)|(?:lukt|gaat) het(?: (?:een beetje|nog|al|goed))*|schiet het (?:al |een beetje )*op|where are you|how far are you|what are you doing|are you done)$/
+export const asksProgress = (text) => PROGRESS.test(calm(text).replace(/ ?\?+ ?/g, ' ').trim())
+/** "Daarna open je Slack", "als je klaar bent": for after the job that runs. */
+export const afterwards = (text) => /^(?:(?:oke|ok|claude|en|o|oh)[ ,]+)*(?:daarna|straks|hierna|(?:als|wanneer|zodra) (?:je|dit|dat|het|hij) (?:hiermee |daarmee |ermee )?(?:klaar|af|gedaan) (?:bent|is)|after that|when you are done)\b/.test(calm(text))
+
+/** What the speech model makes of silence, music and noise. Never a command. */
+const NOISE = /^(?:ondertitel(?:d|s|ing)?|ondertiteld? (?:door|van)\b.*|ondertiteling (?:door|van|en|ingediend)\b.*|.*amara\.org.*|tv ?gelderland.*|bedankt voor het kijken.*|dank ?(?:u|je) ?wel voor het kijken.*|\W*)$/i
+export const isNoise = (text) => DUTCH && NOISE.test(text.trim())

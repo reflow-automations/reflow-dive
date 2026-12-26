@@ -1,0 +1,198 @@
+/**
+ * The microphone of the computer, and where a sentence ends.
+ */
+
+import { spawn } from 'node:child_process'
+import process from 'node:process'
+import { review } from './asking.mjs'
+import { bar, muted } from './bar.mjs'
+import { aboutNow, handle } from './commands.mjs'
+import * as dutch from './dutch.mjs'
+import { fail, log, say } from './log.mjs'
+import { quickSteps } from './quick.mjs'
+import { askAx } from './reader.mjs'
+import { likelyWords, lookAhead, lookUpNames } from './screen.mjs'
+import { whisperHasTime, whisperTranscribe } from './speech.mjs'
+import { phoneWanted } from './startup.mjs'
+import { BADLY, dive } from './state.mjs'
+import { listOf } from './steps.mjs'
+import { WINDOWS } from './windows.mjs'
+import { approves, isStop } from './words.mjs'
+
+const RATE = 16_000
+const FRAME_MS = 30
+const FRAME_BYTES = (RATE * 2 * FRAME_MS) / 1000
+const frames = (ms) => Math.round(ms / FRAME_MS)
+const PRE_ROLL = frames(600)
+const START = frames(120)
+/** A pause this long ends a phrase. Short, so work starts while you keep talking. */
+const END = frames(dutch.DUTCH ? 650 : 450)
+const MIN_VOICED = frames(300)
+/** "Stop", "ja" and "nee" are shorter. Anything else this short is a tick or a cough. */
+const SHORTEST = frames(150)
+/** After this pause the words so far are written out on the side. They tell what the pause means. */
+const EARLY = frames(240)
+/** A sentence that is clearly not finished gets this much time to go on. */
+const LATEST = frames(1800)
+const MAX_LENGTH = frames(25_000)
+
+/** "Stop" and a whole simple command need no longer pause. A half sentence gets a longer one. */
+function pauseMeans(text) {
+  if (isStop(text)) return 'over'
+  if (approves(text) || dutch.meansNo(text)) return 'usual'
+  // A whole command first: "scherm een" ends in a word that can also be the start of more.
+  if (!dive.busy && review === null && !dive.draft?.asked && !dive.lastReply.endsWith('?') && quickSteps(text, aboutNow())) return 'over'
+  return dutch.halfSentence(text) ? 'not finished' : 'usual'
+}
+
+function loudness(frame) {
+  let sum = 0
+  for (let i = 0; i < frame.length; i += 2) sum += frame.readInt16LE(i) ** 2
+  return Math.sqrt(sum / (frame.length / 2))
+}
+
+function wav(pcm) {
+  const head = Buffer.alloc(44)
+  head.write('RIFF', 0)
+  head.writeUInt32LE(36 + pcm.length, 4)
+  head.write('WAVEfmt ', 8)
+  head.writeUInt32LE(16, 16)
+  head.writeUInt16LE(1, 20)
+  head.writeUInt16LE(1, 22)
+  head.writeUInt32LE(RATE, 24)
+  head.writeUInt32LE(RATE * 2, 28)
+  head.writeUInt16LE(2, 32)
+  head.writeUInt16LE(16, 34)
+  head.write('data', 36)
+  head.writeUInt32LE(pcm.length, 40)
+  return Buffer.concat([head, pcm])
+}
+
+/** Cuts the open microphone into utterances, against a floor that follows the room. */
+function utterances(onUtterance) {
+  let floor = 150
+  let recent = []
+  let clip = null
+  let loudRun = 0
+  let quietRun = 0
+  let voiced = 0
+  let count = 0
+  /** The words so far, written out in a pause: { words, text, means }. Gone when he talks on. */
+  let early = null
+  /** Loud frames in a row, and soft ones after the words were sent to be written out. */
+  let run = 0
+  let soft = 0
+  /** Where he went on after a pause that would have ended an ordinary sentence. */
+  let again = 0
+
+  return (frame) => {
+    if (muted) {
+      clip = early = null
+      again = run = soft = 0
+      recent = []
+      return
+    }
+    const level = loudness(frame)
+    const loud = level > Math.max(floor * 3, 250)
+    if (++count % 2 === 0) bar.sound(level, floor, Boolean(clip) && quietRun < 10)
+    if (!clip) {
+      floor = level < floor ? floor * 0.9 + level * 0.1 : floor * 0.995 + level * 0.005
+      recent.push(frame)
+      if (recent.length > PRE_ROLL) recent.shift()
+      loudRun = loud ? loudRun + 1 : 0
+      if (loudRun >= START) {
+        clip = recent
+        recent = []
+        voiced = loudRun
+        quietRun = 0
+        lookUpNames()
+      }
+      return
+    }
+    clip.push(frame)
+    run = loud ? run + 1 : 0
+    if (loud) voiced++
+    // In the long pause after half a sentence one tick in the room is not a voice.
+    if (loud && (quietRun < END || run >= START)) {
+      if (quietRun >= END) again = clip.length - run
+      quietRun = 0
+      early = null
+    } else quietRun++
+    // Soft words after the loud ones belong to the sentence too. Then the whole clip counts.
+    // Later than that it is the start of something new.
+    if (!early) soft = 0
+    else if (quietRun < END && level > Math.max(floor * 1.8, 150)) soft++
+    if (early && soft >= frames(150)) early = { failed: true }
+    if (quietRun === EARLY && voiced >= MIN_VOICED && whisperHasTime()) {
+      const mine = (early = { words: whisperTranscribe(wav(Buffer.concat(clip)), 'audio/wav', likelyWords()) })
+      mine.words.then(({ text }) => Object.assign(mine, { text, means: pauseMeans(text) }), () => Object.assign(mine, { failed: true }))
+      lookAhead()
+    }
+    // While the words are on their way there is nothing to win by ending it.
+    const enough = !early || early.failed ? END : early.means === undefined ? LATEST : { over: EARLY, 'not finished': LATEST }[early.means] ?? END
+    if (quietRun < enough && clip.length < MAX_LENGTH) return
+    // The clip starts a little before the first word.
+    if (voiced >= SHORTEST) onUtterance(early && !early.failed ? early.words : wav(Buffer.concat(clip)), Date.now() - (clip.length - PRE_ROLL) * FRAME_MS, Date.now() - quietRun * FRAME_MS, again ? wav(Buffer.concat(clip.slice(Math.max(0, again - frames(300))))) : null, voiced < MIN_VOICED)
+    early = null
+    again = run = soft = 0
+    clip = null
+    loudRun = 0
+  }
+}
+
+/** The microphone picked in Windows. ffmpeg has no word for "the default one" there. */
+async function windowsMicrophone() {
+  const name = process.env.CLAUDE_DIVE_MIC ?? (await askAx('microphone'))?.device
+  if (!name && (dive.remote || phoneWanted)) return null
+  if (!name) fail('No microphone found. Pick one under Settings > System > Sound, or put its name in CLAUDE_DIVE_MIC.')
+  if (!micGone) say(`Microphone: ${name}`)
+  return ['-f', 'dshow', '-audio_buffer_size', '50', '-i', `audio=${name}`]
+}
+
+/** The running ffmpeg, and whether it was said that the microphone is gone. */
+let mic = null
+let micGone = false
+process.on('exit', () => mic?.kill())
+async function openMicrophone(onFrame) {
+  const at = process.argv.indexOf('--input')
+  const sound = at > 0 ? ['-re', '-i', process.argv[at + 1]] : WINDOWS ? await windowsMicrophone() : ['-f', 'avfoundation', '-i', ':default']
+  // The phone does not need this microphone: a headset that went along must not end everything.
+  const optional = at < 0 && (dive.remote || phoneWanted)
+  const again = (why) => {
+    if (!micGone) say(`Microfoon van de pc doet het niet (${why}). Ik probeer het af en toe weer.`)
+    micGone = true
+    setTimeout(() => void openMicrophone(onFrame), 30_000)
+  }
+  if (!sound) return again('geen microfoon gevonden')
+  const tape = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', ...sound, '-ac', '1', '-ar', String(RATE), '-f', 's16le', '-'], { windowsHide: true })
+  mic = tape
+  let rest = Buffer.alloc(0)
+  tape.stdout.on('data', (data) => {
+    micGone = false
+    rest = Buffer.concat([rest, data])
+    while (rest.length >= FRAME_BYTES) {
+      onFrame(rest.subarray(0, FRAME_BYTES))
+      rest = rest.subarray(FRAME_BYTES)
+    }
+  })
+  tape.stderr.on('data', (data) => micGone || log(`microphone: ${data.toString().trim().slice(0, 300)}`))
+  tape.on('error', (error) => optional ? again(error.message) : fail(`ffmpeg is needed for the microphone: ${WINDOWS ? 'winget install Gyan.FFmpeg' : 'brew install ffmpeg'}`))
+  tape.on('exit', (code) => {
+    if (at < 0 && (dive.remote || phoneWanted)) return again(code)
+    if (at < 0) fail(`The microphone stopped (${code}). Check that this terminal is allowed under ${WINDOWS ? 'Settings > Privacy & security > Microphone' : 'System Settings > Privacy & Security > Microphone'}.`)
+  })
+}
+
+/** Listens from now on, and hands on what was said. */
+export const startListening = () =>
+  openMicrophone(
+    utterances((clip, begun, ended, tail, brief) => {
+      const [mine, during] = [dive.stops, listOf]
+      const write = (sound) => whisperTranscribe(sound, 'audio/wav', likelyWords())
+      const whole = () => (Buffer.isBuffer(clip) ? write(clip) : clip)
+      // "Ga naar de", a pause, "stop": those last words stand on their own.
+      const alone = ({ text }) => isStop(text) || dutch.corrects(text) || dutch.meansNo(text)
+      const words = tail ? write(tail).then((last) => (alone(last) ? last : whole()), whole) : whole()
+      words.then(({ text, sure }) => (dutch.isNoise(text) || (brief && !(sure > BADLY && (isStop(text) || dutch.meansNo(text) || approves(text)))) ? undefined : handle(text, { mine, saidAt: begun, during, ended, sure })), (err) => say(`  Could not hear that: ${err.message}`))
+    }),
+  )

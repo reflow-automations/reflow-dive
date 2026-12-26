@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#141518">
+<title>Dive</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main id="pair" hidden>
+  <h1>Telefoon koppelen</h1>
+  <p>Typ op je pc in het Dive-venster: <b>telefoon koppel</b>. Vul de code hier in.</p>
+  <form id="pairForm">
+    <label for="code">Code van je pc</label>
+    <input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" required>
+    <label for="newPin">Kies een pincode (minstens 6 cijfers)</label>
+    <input id="newPin" type="password" inputmode="numeric" autocomplete="off" maxlength="12" required>
+    <button class="main">Koppel</button>
+  </form>
+  <p class="problem" id="pairProblem" role="alert"></p>
+</main>
+
+<main id="unlock" hidden>
+  <h1>Pincode</h1>
+  <form id="unlockForm">
+    <label for="pin">Jouw pincode voor Dive</label>
+    <input id="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="12" required>
+    <button class="main">Open</button>
+  </form>
+  <p class="problem" id="unlockProblem" role="alert"></p>
+</main>
+
+<main id="remote" hidden>
+  <header>
+    <span id="dot"></span><span id="status" role="status">Verbinden</span>
+    <button id="stop">STOP</button>
+  </header>
+  <figure>
+    <button id="enlarge" aria-label="Beeld groot of klein maken"><img id="screen" alt="Scherm van je pc"></button>
+    <div id="screens" role="group" aria-label="Kies een scherm" hidden></div>
+    <figcaption><span id="screenNote">Nog geen beeld</span><button id="wipe" hidden>Wis tekening</button><button id="live" aria-pressed="true">Zet beeld stil</button></figcaption>
+  </figure>
+  <section id="words">
+    <button id="heard" hidden aria-label="Verbeter wat hij hoorde"></button>
+    <p id="reply" aria-live="polite"></p>
+    <div id="after"><button id="wrong" hidden>Dat ging fout</button><button id="aloud" aria-pressed="false">Lees voor: uit</button></div>
+  </section>
+  <form id="textForm">
+    <input id="text" placeholder="Of typ hier" aria-label="Opdracht typen" autocomplete="off" maxlength="2000">
+    <button>Stuur</button>
+  </form>
+  <button id="talk" class="main"><canvas id="wave" width="240" height="40" aria-hidden="true"></canvas><span id="talkLabel">Houd vast en praat</span></button>
+  <button id="lock">Vergrendel pc</button>
+</main>
+
+<dialog id="review">
+  <h2 id="what"></h2>
+  <p id="asked" hidden></p>
+  <p id="typed" hidden></p>
+  <div id="shot"><img id="reviewScreen" alt="Scherm van je pc op dit moment"><span id="spot" hidden></span></div>
+  <p id="why"></p>
+  <p id="left"></p>
+  <div id="choice"><button id="no">Nee</button><button id="yes">Ja</button></div>
+</dialog>
+<script src="/app.js"></script>
+</body>
+</html>

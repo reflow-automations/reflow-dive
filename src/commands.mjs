@@ -1,0 +1,340 @@
+/**
+ * Every command comes in here, spoken or typed, at the computer or on the phone.
+ */
+
+import { afterNo, approve, asking, isAboutDraft, NOT_CONFIRMED, refuse, review, saidAfterQuestion, showDraft } from './asking.mjs'
+import { bar, setMuted } from './bar.mjs'
+import { asides, big, onTheSide, passed } from './bigjob.mjs'
+import { toFraction } from './brief.mjs'
+import { given, handed, session, showReply, turn, wake } from './claude.mjs'
+import * as dutch from './dutch.mjs'
+import { t } from './dutch.mjs'
+import { letGo } from './handwork.mjs'
+import { fail, log, say } from './log.mjs'
+import { deskdive, rest, rpc } from './motor.mjs'
+import { opening, startMenu } from './opening.mjs'
+import { lesson } from './own.mjs'
+import { phonePicture } from './phone.mjs'
+import { quickSteps } from './quick.mjs'
+import { askAx } from './reader.mjs'
+import * as risk from './risk.mjs'
+import { namesNow, observeFront, onScreen, TINY } from './screen.mjs'
+import { canvas, hideAnswer, showAnswer } from './showing.mjs'
+import { BADLY, direct, dive, inbox, news, newsForNow, own, plain, refresh, speech, story, tell } from './state.mjs'
+import { lifted, runSteps } from './steps.mjs'
+import * as win from './windows.mjs'
+import { WINDOWS } from './windows.mjs'
+import { approves, isStop, meansGo } from './words.mjs'
+
+/** Queues a command for Claude. */
+function send(command) {
+  inbox.push(command)
+  refresh()
+  wake?.()
+}
+
+/** Ends everything that is going on, now. */
+/** When the user last said or pressed stop. What was said before that is not done any more. */
+export let stoppedAt = 0
+export async function stopAll(at = Date.now(), quiet = false) {
+  // First of all: a button that is held down comes up.
+  letGo()
+  // A correction is about one command. The others that were waiting are told to Claude.
+  const waiting = quiet ? inbox.map(({ text }) => `"${text}"`) : []
+  if (waiting.length) newsForNow(`These commands were still waiting and were not started: ${waiting.join(', ')}. What he says now can be about one of them. Do what still holds as well`)
+  dive.stops++
+  stoppedAt = Math.max(stoppedAt, at)
+  // After a correction he can still be holding the button.
+  if (!quiet) speech.open = false
+  dive.missed = null
+  canvas.say(null)
+  // After a correction he goes right on, often with the drawing that is there.
+  if (!quiet) {
+    canvas.clear()
+    tell({ drawn: false })
+  }
+  inbox.length = 0
+  for (const one of asides.splice(0)) one.sent()
+  if (big()) dive.job.broken = quiet
+  // Pauses DeskDive itself, so the bar shows it and an action under way halts.
+  const { error } = await rpc('deskdive/pause', {})
+  if (error) say(`  Could not pause: ${error.message}`)
+  if (dive.draft) dive.draft.asked = false
+  if (handed) {
+    dive.interrupted = true
+    dive.brokenOff = quiet
+    dive.stoppedJob = !quiet
+    // The next command waits for the result of this one. When that does not come, ask again:
+    // ending it by the clock would mix up the two.
+    const mine = given
+    let tries = 0
+    const again = setInterval(() => {
+      if (!handed || given !== mine) return clearInterval(again)
+      if (++tries > 10) fail(t('Claude Code no longer answers. Start Dive again.', 'Claude Code reageert niet meer. Start Dive opnieuw.'))
+      void session.interrupt().catch(() => {})
+    }, 3000)
+    const receipt = await session.interrupt().catch(() => null)
+    if (receipt?.still_queued?.some((id) => passed.has(id))) dive.ghosts = 1
+  } else if (!quiet) say(t('  Paused. Say go to carry on.', '  Gepauzeerd. Zeg ga door.'))
+  tell(quiet ? { review: null } : { review: null, status: 'Gestopt', reply: 'Gestopt. Zeg ga door om verder te gaan.' })
+}
+
+/**
+ * Does what was said or typed. `mine` is the count of stops from when it was said: turning
+ * speech into text takes a second, and a stop in that second counts for it as well.
+ */
+/** Does what the user wants remembered or forgotten, and says it. */
+let lessonAt = 0
+let justTaught = false
+function learned({ refused, forget, ...line }) {
+  if (refused) return refused
+  if (forget) return `Vergeten: ${own.forget(forget)}.`
+  const app = line.said && startMenu.find(({ name }) => plain(name) === plain(line.said))
+  if (app) return `${app.name} is al een programma op je pc, dus die naam laat ik zo.`
+  const { line: written, was } = own.learn(line)
+  lessonAt = Date.now()
+  justTaught = true
+  return `Onthouden: ${written}.${was && was !== written ? ` Dat was: ${was}.` : ''} Klopt het niet? Zeg: vergeet dat.`
+}
+
+/**
+ * `saidAt` is when the user began to say it, and `pressedAt` when the talk button went down for
+ * it: a whole story in one press is one thing, also when a question opens halfway.
+ */
+let heardPress = {}
+export async function handle(text, { from = 'pc', mine = dive.stops, saidAt = Date.now(), during = null, press = '', pressedAt = saidAt, ended = Date.now(), sure = 0, registered = () => {} } = {}) {
+  if (!text) return
+  say(`${from === 'phone' ? t('phone', 'telefoon') : ''}> ${text}`)
+  dive.heard = `"${text}"`
+  if (WINDOWS && dutch.onlyPause(text) && !dive.busy && review === null && !dive.draft?.asked && !dive.stoppedJob) text = 'pauzeer de video'
+  if (isStop(text)) {
+    tell({ heard: text })
+    return stopAll(saidAt)
+  }
+  // Said after the stop, but it was on its way before the stop was understood.
+  if (mine !== dive.stops && saidAt > stoppedAt) [mine, during] = [dive.stops, null]
+  if (mine !== dive.stops || saidAt < stoppedAt) {
+    tell({ heard: text, reply: 'Gestopt, dus niet uitgevoerd.' })
+    return say(t('  Stopped, so not done.', '  Gestopt, dus niet uitgevoerd.'))
+  }
+  if (dive.busy && review === null && !dutch.waitsForText(dive.working) && dutch.asksProgress(text)) {
+    const reply = big()?.where() ?? `Ik ben bezig met "${dive.working}".`
+    say(`  ${reply}`)
+    bar.show(big()?.progress() || reply, 8000)
+    void showAnswer(reply).catch(() => {})
+    return refresh({ heard: text, reply })
+  }
+  // The phone shows all of one press, to put right and send again.
+  const said = press && press === heardPress.press ? `${heardPress.said} ${text}` : text
+  if (press) heardPress = { press, said }
+  // Claude waits for a text, so whatever comes now can be that text.
+  const expectsText = dive.lastReply.endsWith('?') || (dive.busy && dutch.waitsForText(dive.working))
+  tell(dutch.reports(text) ? { reply: '' } : { heard: said, reply: '' })
+  bar.show(dive.heard, 30_000)
+  hideAnswer()
+  if (dutch.reports(text) && !expectsText) {
+    if (dive.busy && from === dive.source && review === null && !dive.draft?.asked) {
+      await stopAll(saidAt, true)
+      mine = dive.stops
+    }
+    // Said right after a name was learned, it is about that name.
+    if (own.last && justTaught && Date.now() - lessonAt < 60_000) {
+      const reply = `Vergeten: ${own.forget(true)}.`
+      say(`  ${reply}`)
+      bar.show(reply, 8000)
+      return refresh({ reply })
+    }
+    const what = story.wrong()
+    if (what) newsForNow(`The user says that this command went wrong: "${what}". What he says next is what he had meant`)
+    const reply = what ? 'Genoteerd. Wat had ik moeten doen?' : 'Ik heb nog geen opdracht gedaan.'
+    say(`  ${reply}`)
+    bar.show(reply, 8000)
+    return refresh({ reply })
+  }
+  // Only from the user's own words: there is no step for Claude that writes a name down. Not
+  // while a text is expected: "vergeet de sleutels niet" can be the message itself.
+  const taught = expectsText ? null : lesson(text, [...onScreen(), ...startMenu.map(({ name }) => name)])
+  const counts = taught && (taught.forget === true ? own.last && Date.now() - lessonAt < 120_000 : taught.forget ? own.has(taught.forget) : true)
+  if (counts && review === null && !dive.draft?.asked) {
+    const reply = learned(taught)
+    say(`  ${reply}`)
+    bar.show(reply, 8000)
+    dive.source = from
+    void showAnswer(reply).catch(() => {})
+    return refresh({ reply })
+  }
+  justTaught = false
+  const entry = story.heard(text, from, ended)
+  if ((dutch.corrects(text) || (dutch.meansNo(text) && dutch.onlyNo(text))) && review === null && !dive.draft?.asked) {
+    if ((turn || dive.quick) && from === dive.source && !dutch.waitsForText(dive.working)) {
+      const wrong = dive.working
+      log(`broken off "${wrong}"`)
+      await stopAll(saidAt, true)
+      mine = dive.stops
+      during = null
+      if (dutch.onlyWrong(text)) {
+        news.push(`The user broke off "${wrong}" because it was wrong. Some of its steps may be done. Do not go on with it. What he wants will follow.`)
+        say('  Gestopt. Wat wel?')
+        bar.show('Gestopt. Wat wel?', 8000)
+        return refresh({ reply: 'Gestopt. Wat wel?' })
+      }
+      newsForNow(`The user broke off "${wrong}" because it went wrong. Some of its steps may be done. Put right what is wrong if that is safe, then do what he means now`)
+    } else if (!dive.busy && dive.working && !dive.lastReply.endsWith('?')) newsForNow(`This is about the last command, "${dive.working}", which did not go the way he meant`)
+  }
+  if (sure < BADLY && approves(text) && (review !== null || dive.draft?.asked)) {
+    const reply = 'Ik hoorde dat niet goed. Zeg ja of nee.'
+    say(`  ${reply}`)
+    bar.show(reply, 5000)
+    return refresh({ reply })
+  }
+  if (dutch.meansNo(text) && (review !== null || dive.draft?.asked)) {
+    // The rest of the sentence can hold a new command: "nee, klik op annuleren".
+    await refuse()
+    if (dutch.onlyNo(text)) return refresh({ reply: 'Niet gedaan.' })
+  } else if (approves(text) && !(from === 'phone' && (review !== null || dive.draft?.asked) && !saidAfterQuestion(saidAt))) {
+    const waiting = review !== null || dive.draft?.asked
+    if (waiting && from === 'pc' && !saidAfterQuestion(saidAt)) return say(t('  That was said before the question, so it does not count.', '  Dat zei je voor de vraag er stond, dus het telt niet. Zeg het nog eens.'))
+    // Someone at home must not answer for the user who is somewhere else.
+    if (waiting && from === 'pc' && dive.source === 'phone') return say('  Deze vraag staat op je telefoon. Druk daar op Ja of Nee.')
+    if (from === 'phone') {
+      // From a phone only the button counts: it shows what the yes is for.
+      if (dive.remote?.state.review) return refresh({ reply: 'Druk op Ja of Nee op je scherm.' })
+      if (review !== null) return refresh({ reply: 'Die vraag staat op je pc. Zeg nee om hem te laten vervallen.' })
+      if (dive.draft && (dive.draft.asked || isAboutDraft(text))) {
+        // Still talking: the question comes by itself when the button is let go.
+        if (speech.open && press === speech.press && press === dive.workingPress) return refresh()
+        dive.source = 'phone'
+        return showDraft()
+      }
+    } else if (await approve(text)) return
+  } else if ((review !== null || dive.draft?.asked) && dutch.nearlyYes(text)) {
+    const reply = from === 'phone' ? 'Druk op Ja of Nee op je scherm.' : 'Zeg alleen ja of nee.'
+    say(`  ${reply}`)
+    return refresh({ reply })
+  } else if (review !== null && saidAfterQuestion(pressedAt)) {
+    // Neither yes nor no, so the user has gone on to something else. Then the question is off.
+    const what = asking
+    await refuse()
+    bar.show(t(`Not done: ${what}`, `Niet gedaan: ${what}`), 8000)
+    tell({ reply: `Niet gedaan: ${what}` })
+  }
+  const { info } = await deskdive('session_status').catch(() => ({ info: {} }))
+  // Said while a list ran: grabbing the mouse after that still counts.
+  dive.mayLift = during ?? info.generation_id ?? -1
+  if (meansGo(text)) await deskdive('session_resume').catch((error) => say(`  Could not resume: ${error.message}`))
+  story.meant(text)
+  const command = { text, from, tried: expectsText, stops: mine, press, entry, saidAt, ended, spoken: ended > saidAt, badly: sure < BADLY }
+  // From here the piece is a command. A direct one can ask for a yes, and that question waits
+  // until everything he said has been written out. It must not wait for itself.
+  registered()
+  if (!command.tried && (await quickly(command))) return
+  if (big() && !command.tried) {
+    if (await onTheSide(command)) return
+    command.later = dutch.afterwards(text)
+    tell({ reply: command.later ? 'Dat doe ik hierna.' : 'Dat neem ik mee.' })
+  }
+  send(command)
+}
+
+export const aboutNow = () => ({ apps: startMenu, own: own.read().lines, others: onScreen(), items: namesNow, last: dive.lastQuick && Date.now() - dive.lastQuick.at < 60_000 ? dive.lastQuick : null })
+
+/**
+ * Does a simple command at once, without Claude. False when it is not one, true when it was
+ * taken: also when it fails after that, because then it goes to Claude by itself.
+ */
+export async function quickly(command, queued = false) {
+  const { text, from, stops: mine, press, entry } = command
+  // Words that were heard badly get no chance to do something at once.
+  const steps = WINDOWS && !command.badly && (queued || !dive.busy) && review === null && !dive.draft?.asked ? quickSteps(text, aboutNow()) : null
+  if (!steps) return false
+  const only = steps[0]
+  if (only.lock || only.microphone !== undefined) {
+    // From far away nobody can unlock it again, so there the button with the warning does it.
+    if (only.lock && from === 'phone') refresh({ reply: 'Druk op Vergrendel op deze pagina.' })
+    else if (only.lock) void win.lockComputer()
+    else if (from === 'phone' && only.microphone) refresh({ reply: 'De microfoon van de pc zet je aan op de pc zelf.' })
+    else {
+      setMuted(!only.microphone)
+      refresh({ reply: only.microphone ? 'De microfoon staat aan.' : 'De microfoon van de pc staat uit.' })
+    }
+    return true
+  }
+  const work = async () => {
+    dive.source = from
+    dive.working = text
+    dive.workingPress = press
+    dive.typed = ''
+    story.begin(entry, true)
+    await phonePicture?.catch(() => {})
+    dive.expected = null
+    dive.ahead = null
+    await lifted().catch(() => {})
+    if (steps.where) {
+      const front = await askAx('focus')
+      if (!front || risk.BROWSER.test(front.process ?? '') !== (steps.where === 'browser')) return false
+    }
+    // Scrolling is for the window in front, which can be small or on one side.
+    const window = steps.some((step) => step.scroll) ? (await observeFront(TINY).catch(() => null)) : null
+    const bounds = window?.info.active_window?.bounds
+    const middle = bounds && toFraction({ x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 }, window.info)
+    const list = steps.map((step) => (step.scroll && middle ? { scroll: { ...step.scroll, ...middle } } : step))
+    const { content, change, other, done } = await runSteps({ steps: list, quiet: true }, mine)
+    unseen = change === false
+    if (other !== undefined && !['open_app', 'open_url', 'screen', 'window', 'minimize'].some((kind) => steps.at(-1)[kind])) cameUp = other
+    doneSteps = done ?? 0
+    nothingPlays = /nothing is playing|nothing to play/.test(content[0].text)
+    saidNo = content[0].text.includes(NOT_CONFIRMED)
+    return content[0].text.startsWith(`${steps.length} of ${steps.length} steps done.`)
+  }
+  let did = false
+  let unseen = false
+  let saidNo = false
+  let doneSteps = 0
+  let nothingPlays = false
+  let cameUp = null
+  let finished = t('Done.', 'Klaar.')
+  dive.quick = work()
+  refresh()
+  try {
+    did = await dive.quick
+    if (!did && doneSteps) command.started = steps.slice(0, doneSteps)
+    if (steps.at(-1).open_app && opening) finished = t(`${opening.app.name} is in front.`, `${opening.app.name}${opening.app.option ? ` ${opening.app.option}` : ''} staat voor.`)
+    else if (cameUp !== null) finished = t(`Another window came up: "${cameUp}".`, `Er kwam een ander venster: "${cameUp}".`)
+    else if (unseen) finished = t('Done, but I see no change.', 'Gedaan, maar ik zie geen verschil.')
+  } catch {
+    /* then Claude looks at it */
+  } finally {
+    // Claude does it instead, and before anything that was said after it.
+    command.tried = true
+    if (nothingPlays && mine === dive.stops) [did, finished] = [true, 'Er speelt nu niets.']
+    if (!did && !saidNo && mine === dive.stops) inbox.unshift(command)
+    if (!did && !saidNo && mine !== dive.stops) story.end('', { ok: false, corrected: true })
+    dive.quick = null
+  }
+  // The user said no to the question. Then nobody does it, also Claude not.
+  if (saidNo) {
+    story.end('Niet gedaan.', { ok: false })
+    await afterNo()
+    await rest()
+    news.push(`The user asked for "${text}", and then said no when the program asked. It was not done`)
+    say(t('  Not done.', '  Niet gedaan.'))
+    bar.show(t('Not done.', 'Niet gedaan.'), 2500)
+    wake?.()
+    refresh({ reply: 'Niet gedaan.' })
+    return true
+  }
+  if (did) {
+    dive.lastReply = finished
+    dive.lastQuick = steps.again ? { steps: [...steps], where: steps.where, again: true, at: Date.now() } : null
+    story.end(finished)
+    await rest()
+    // The note first: a command that was waiting for this one goes to Claude right after.
+    direct.push(`"${text}"`)
+    direct.splice(0, direct.length - 6)
+    say(`  ${finished}`)
+  }
+  refresh()
+  if (did) showReply(finished)
+  wake?.()
+  return true
+}
