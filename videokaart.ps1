@@ -1,4 +1,4 @@
-# Lets Dive hear with the large speech model on an NVIDIA video card: far fewer mistakes,
+# Lets Reflow Dive hear with the large speech model on an NVIDIA video card: far fewer mistakes,
 # and about three times as fast as the small model on the processor.
 #   powershell -ExecutionPolicy Bypass -File videokaart.ps1          on
 #   powershell -ExecutionPolicy Bypass -File videokaart.ps1 -Uit     off
@@ -13,7 +13,7 @@ $model = Join-Path $base 'model-gpu'
 $cuda = Join-Path $base 'cuda'
 if ($Uit) {
     foreach ($folder in $model, $cuda) { if (Test-Path -LiteralPath $folder) { Remove-Item -LiteralPath $folder -Recurse -Force } }
-    Write-Host 'Dive luistert weer met het kleine model op de processor. Start hem opnieuw.'
+    Write-Host 'Reflow Dive luistert weer met het kleine model op de processor. Start hem opnieuw.'
     exit 0
 }
 # Systran/faster-whisper-large-v3 at revision edaa852ec7e145841d8ffdb056a99866b5f0a478.
@@ -35,9 +35,9 @@ foreach ($item in $wanted) {
     $to = Join-Path $folder $name
     if ((Test-Path -LiteralPath $to) -and (Get-FileHash -Algorithm SHA256 -LiteralPath $to).Hash -eq $hash) { continue }
     $source = Join-Path $from $name
-    if (-not (Test-Path -LiteralPath $source)) { Write-Host "Dit bestand staat niet op je pc: $source. Dive blijft het kleine model gebruiken."; exit 1 }
+    if (-not (Test-Path -LiteralPath $source)) { Write-Host "Dit bestand staat niet op je pc: $source. Reflow Dive blijft het kleine model gebruiken."; exit 1 }
     if ((Get-FileHash -Algorithm SHA256 -LiteralPath $source).Hash -ne $hash) { Write-Host "Dit bestand is anders dan verwacht, dus ik gebruik het niet: $source"; exit 1 }
     if (Test-Path -LiteralPath $to) { Remove-Item -LiteralPath $to -Force }
     try { $null = New-Item -ItemType HardLink -Path $to -Target $source } catch { Copy-Item -LiteralPath $source -Destination $to }
 }
-Write-Host 'Dive luistert voortaan met het grote model op je videokaart. Start hem opnieuw.'
+Write-Host 'Reflow Dive luistert voortaan met het grote model op je videokaart. Start hem opnieuw.'

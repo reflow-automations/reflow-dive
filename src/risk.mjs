@@ -249,7 +249,7 @@ export function inPlainWords(what) {
   const [, spot] = what.match(/^Klik: een (?:plek|knop) (zonder naam|die ik niet kon controleren)$/) ?? []
   if (spot) return { title: 'Staat de rode cirkel goed?', why: 'Ik wil daar klikken, maar ik kan niet lezen wat er staat. Staat de cirkel op de goede plek? Druk op Ja. Staat hij ernaast? Druk op Nee, dan klik ik niet.' }
   const [, name] = what.match(/^Klik: (.+)$/s) ?? []
-  if (name && /\(sluit een opdrachtvenster\)$/.test(name)) return { title: 'Mag ik dit venster sluiten?', why: 'Hier draait een programma in, misschien Dive zelf. Dan kun je je pc niet meer bereiken vanaf je telefoon.' }
+  if (name && /\(sluit een opdrachtvenster\)$/.test(name)) return { title: 'Mag ik dit venster sluiten?', why: 'Hier draait een programma in, misschien Reflow Dive zelf. Dan kun je je pc niet meer bereiken vanaf je telefoon.' }
   if (name && (endsPc(name) || LOCKS_PC.test(plain(name)))) return { title: `Mag ik op "${name}" klikken?`, why: 'Hierna kun je je pc misschien niet meer bereiken vanaf je telefoon. Bij Nee gebeurt er niets.' }
   if (name) return { title: `Mag ik op "${name}" klikken?`, why: 'Dit kan iets versturen, verwijderen of veranderen. Bij Nee gebeurt er niets.' }
   const [, whom] = what.match(/^Enter in .*?\((?:type a message to|message to|typ een bericht (?:naar|aan)|bericht (?:naar|aan)|stuur een bericht (?:naar|aan)) (.+?)\)?$/is) ?? []

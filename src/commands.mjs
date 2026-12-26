@@ -70,7 +70,7 @@ export async function stopAll(at = Date.now(), quiet = false) {
     let tries = 0
     const again = setInterval(() => {
       if (!handed || given !== mine) return clearInterval(again)
-      if (++tries > 10) fail(t('Claude Code no longer answers. Start Dive again.', 'Claude Code reageert niet meer. Start Dive opnieuw.'))
+      if (++tries > 10) fail(t('Claude Code no longer answers. Start Reflow Dive again.', 'Claude Code reageert niet meer. Start Reflow Dive opnieuw.'))
       void session.interrupt().catch(() => {})
     }, 3000)
     const receipt = await session.interrupt().catch(() => null)

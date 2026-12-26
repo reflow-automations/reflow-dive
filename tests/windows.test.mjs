@@ -61,9 +61,10 @@ test('the display with the window is picked, also left of the main one', () => {
   assert.equal(win.displayOf(displays, null).id, 'main')
 })
 
-test('another Dive is found by its command line', () => {
+test('another Reflow Dive is found by its command line', () => {
   assert.ok(win.isListener('"C:\\Program Files\\nodejs\\node.exe" "C:\\Users\\me\\.claude-dive\\app\\src\\listen.mjs"'))
-  assert.ok(win.isListener('node "D:\\code\\Dive Windows\\src\\listen.mjs" --input a.wav'))
+  assert.ok(win.isListener('node "D:\\code\\Reflow Dive Windows\\src\\listen.mjs" --input a.wav'))
+  assert.ok(win.isListener('node D:\\code\\reflow-dive\\src\\listen.mjs'))
   assert.ok(!win.isListener('node C:\\code\\other\\src\\listen.mjs'))
 })
 

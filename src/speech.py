@@ -1,4 +1,4 @@
-"""Persistent local speech-to-text worker for the Dive.
+"""Persistent local speech-to-text worker for the Reflow Dive.
 
 Loads a faster-whisper model once and keeps it warm, then transcribes one audio
 file per line read from stdin, writing one JSON object per line to stdout. Kept
@@ -71,7 +71,7 @@ def main() -> int:
         return 1
 
     # Names it would not guess by itself. The user can add their own to words.txt.
-    hotwords = "Claude Code, Dive, Claude, Slack, VS Code, Chrome, Kladblok, Notepad"
+    hotwords = "Claude Code, Reflow Dive, Claude, Slack, VS Code, Chrome, Kladblok, Notepad"
     if language == "nl":
         hotwords += ", WhatsApp, ClickUp, Supabase, n8n, Vercel, Gmail, YouTube, Spotify, LinkedIn, tabblad"
     try:

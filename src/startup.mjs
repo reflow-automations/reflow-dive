@@ -49,26 +49,26 @@ async function closeOthers(phoneWasOn) {
   }
   // The mark alone can be from a crash, and after that the phone stays off.
   if (!others.length) return false
-  say(t('Closed the Dive that was already open.', 'De Dive die al open stond is gesloten. Deze neemt het over.'))
+  say(t('Closed the Reflow Dive that was already open.', 'De Reflow Dive die al open stond is gesloten. Deze neemt het over.'))
   await new Promise((resolve) => setTimeout(resolve, 1000))
   return phoneToCome || phoneWasOn
 }
 
 /**
- * Started by Windows itself, right after signing in. It runs Dive in a process of its
+ * Started by Windows itself, right after signing in. It runs Reflow Dive in a process of its
  * own and starts that again when it ends by itself, because nobody has to be at the
- * computer. It stops when the user quits, or has opened Dive by hand.
+ * computer. It stops when the user quits, or has opened Reflow Dive by hand.
  */
 export async function keepGoing() {
   const rest = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
   const another = () => otherDeskDives().some(({ program }) => program === 'node')
   // Ctrl+C is for the one it runs, which cleans up and ends. Then this one ends too.
   process.on('SIGINT', () => {})
-  say('Dive start over een minuut, zodat je pc eerst rustig kan opstarten.')
+  say('Reflow Dive start over een minuut, zodat je pc eerst rustig kan opstarten.')
   await rest(60_000)
   let crashed = false
   for (let wait = 5000; ; ) {
-    if (another()) return say('Dive draait al.')
+    if (another()) return say('Reflow Dive draait al.')
     const begun = Date.now()
     const code = await new Promise((resolve) => {
       const child = spawn(process.execPath, [fileURLToPath(new URL('./listen.mjs', import.meta.url)), '--telefoon', '--bewaakt', ...(crashed ? ['--opnieuw'] : [])], { stdio: 'inherit' })
@@ -79,7 +79,7 @@ export async function keepGoing() {
     crashed = true
     // Something that keeps going wrong, such as a locked computer, is tried less often.
     wait = Date.now() - begun > 5 * 60_000 ? 5000 : Math.min(wait * 2, 60_000)
-    say(`Dive is gestopt (${code}). Hij start over ${wait / 1000} seconden vanzelf opnieuw.`)
+    say(`Reflow Dive is gestopt (${code}). Hij start over ${wait / 1000} seconden vanzelf opnieuw.`)
     await rest(wait)
   }
 }

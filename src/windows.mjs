@@ -67,8 +67,8 @@ export const openPage = (url) => openPath(url.href.replaceAll('\\', '%5C'), fals
 /** The same as Win+L. */
 export const lockComputer = () => new Promise((resolve) => execFile('rundll32.exe', ['user32.dll,LockWorkStation'], { windowsHide: true }, () => resolve()))
 
-/** Whether a node command line is a running Dive. */
-export const isListener = (command) => /[\\/]\.?(?:claude[- ])?dive\b[^"]*[\\/]src[\\/]listen\.mjs(?:"|\s|$)/i.test(command)
+/** Whether a node command line is a running Reflow Dive. */
+export const isListener = (command) => /[\\/]\.?(?:(?:claude|reflow)[- ])?dive\b[^"]*[\\/]src[\\/]listen\.mjs(?:"|\s|$)/i.test(command)
 
 /** The program name of a process id, or '' when it is gone. */
 export function programOf(pid) {

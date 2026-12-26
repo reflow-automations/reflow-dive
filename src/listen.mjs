@@ -1,5 +1,5 @@
 /**
- * Dive: silent, hands-free control of this Mac or Windows PC from one terminal.
+ * Reflow Dive: silent, hands-free control of this Mac or Windows PC from one terminal.
  *
  *   microphone → local Whisper → your own Claude Code → DeskDive
  *
@@ -71,7 +71,7 @@ for (const signal of ['SIGINT', 'SIGHUP', 'SIGBREAK']) process.on(signal, () => 
 // One command that goes wrong must not take the rest with it.
 process.on('unhandledRejection', (error) => say(`  Error: ${error?.message ?? error}`))
 
-say(t(`Dive is listening · ${MODEL}. Just talk. Type stop, mute, unmute or quit.`, `Dive luistert · ${MODEL}. Praat maar. Of typ: stop, mute, unmute of quit.`))
+say(t(`Reflow Dive is listening · ${MODEL}. Just talk. Type stop, mute, unmute or quit.`, `Reflow Dive luistert · ${MODEL}. Praat maar. Of typ: stop, mute, unmute of quit.`))
 bar.rest()
 if (FOR_PHONE) {
   // For someone who is not at home: nobody there should be able to give commands by voice.
@@ -80,4 +80,4 @@ if (FOR_PHONE) {
 if (phoneWanted) void phoneOn()
 else if (phones?.list.length) say('De telefoon staat uit. Typ: telefoon aan')
 await readReplies().catch((error) => fail(`${t('Claude Code has stopped', 'Claude Code is gestopt')}: ${error?.message ?? error}`))
-fail(t('Claude Code has stopped. Start Dive again.', 'Claude Code is gestopt. Start Dive opnieuw.'))
+fail(t('Claude Code has stopped. Start Reflow Dive again.', 'Claude Code is gestopt. Start Reflow Dive opnieuw.'))

@@ -136,7 +136,7 @@ class Desk
     {
         IntPtr hit = WindowFromPoint(new POINT { X = x, Y = y }), top = GetAncestor(hit, 2);
         if (hit == IntPtr.Zero) return "no window is there";
-        if (GetPropW(hit, "DeskDive.Pill") != IntPtr.Zero || GetPropW(top, "DeskDive.Pill") != IntPtr.Zero) return "the bar of Dive is there";
+        if (GetPropW(hit, "DeskDive.Pill") != IntPtr.Zero || GetPropW(top, "DeskDive.Pill") != IntPtr.Zero) return "the bar of Reflow Dive is there";
         if (over != IntPtr.Zero && top != GetAncestor(over, 2)) return "another window is there";
         uint pid;
         GetWindowThreadProcessId(top, out pid);

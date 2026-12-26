@@ -1,4 +1,4 @@
-# Dive for Windows
+# Reflow Dive
 
 **A free alternative to OpenAI's Skydive, for Windows, that works with your own Claude.** Made by
 [Reflow Automations](https://reflowautomations.nl).
@@ -49,8 +49,8 @@ You need 64-bit Windows 10 or 11, a microphone, and a Claude account or API key.
 10 GB of space and some patience: it builds the motor from source.
 
 ```powershell
-git clone https://github.com/reflow-automations/dive-windows
-cd dive-windows
+git clone https://github.com/reflow-automations/reflow-dive
+cd reflow-dive
 powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 
@@ -98,7 +98,7 @@ nooit tonen = 1Password
 ## From your phone
 
 It works over your own [Tailscale](https://tailscale.com) network, never on the open internet. Type
-`telefoon aan` in the window of Dive, open the address on your phone, and fill in the code.
+`telefoon aan` in the window of Reflow Dive, open the address on your phone, and fill in the code.
 
 ## Tests
 
@@ -107,7 +107,7 @@ made-up screens, and uses your Claude account. See its [README](tests/opdrachten
 
 ## Remove it
 
-Run `autostart.ps1 -Uit`, close Dive, and delete `~\.claude-dive`.
+Run `autostart.ps1 -Uit`, close Reflow Dive, and delete `~\.claude-dive`.
 
 ## Credits
 

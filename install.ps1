@@ -1,4 +1,4 @@
-# Installs Dive on Windows. It lists what it will add and asks first.
+# Installs Reflow Dive on Windows. It lists what it will add and asks first.
 #   powershell -ExecutionPolicy Bypass -File install.ps1          ask first
 #   powershell -ExecutionPolicy Bypass -File install.ps1 -Yes     do not ask
 # Everything goes in ~\.claude-dive, apart from the `dive` and `claude-dive` commands in
@@ -66,7 +66,7 @@ function Update-Path {
 }
 function Test-Node { (Test-Tool node) -and [int](node -p 'process.versions.node.split(String.fromCharCode(46))[0]') -ge 22 }
 
-if ([Environment]::OSVersion.Version.Build -lt 19041 -or -not [Environment]::Is64BitOperatingSystem) { Stop-Install 'Dive needs 64-bit Windows 10 (version 2004) or newer.' }
+if ([Environment]::OSVersion.Version.Build -lt 19041 -or -not [Environment]::Is64BitOperatingSystem) { Stop-Install 'Reflow Dive needs 64-bit Windows 10 (version 2004) or newer.' }
 if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { Stop-Install 'Windows on ARM is not supported.' }
 Update-Path
 
@@ -82,7 +82,7 @@ $sha = [Security.Cryptography.SHA256]::Create()
 $wanted = [BitConverter]::ToString($sha.ComputeHash($Utf8.GetBytes("$RustVersion`n$($parts -join "`n")"))) -replace '-', ''
 $rebuild = -not (Test-Path -LiteralPath $DeskDive) -or -not (Test-Path -LiteralPath $Stamp) -or ([IO.File]::ReadAllText($Stamp).Trim() -ne $wanted)
 
-Write-Host 'Dive will set up:'
+Write-Host 'Reflow Dive will set up:'
 foreach ($package in $packages) { Write-Host "  - $package, with winget" }
 if (-not (Test-Tool claude)) { Write-Host '  - Claude Code, with the official installer from claude.ai' }
 if ($rebuild) {
@@ -91,7 +91,7 @@ if ($rebuild) {
 }
 Write-Host '  - uv, Python 3.12 and faster-whisper for local speech-to-text, plus speech models for Dutch (480 MB) and English (140 MB)'
 Write-Host '  - the Claude Agent SDK and zod, from npm'
-Write-Host "All of Dive's own files go in $HomeDir."
+Write-Host "All of Reflow Dive's own files go in $HomeDir."
 if (-not $Yes) {
     $answer = Read-Host 'Continue? [y/N]'
     if ($answer -notmatch '^[Yy]') { Stop-Install 'Nothing was installed.' }
@@ -110,13 +110,13 @@ if (-not (Test-Tool claude)) {
 }
 
 # A running copy keeps its own files locked.
-# First the one that starts Dive again by itself, then Dive, then its helpers.
+# First the one that starts Reflow Dive again by itself, then Reflow Dive, then its helpers.
 Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -match '\\\.claude-dive\\app\\src\\listen\.mjs' } |
     Sort-Object { $_.CommandLine -notlike '*--opstart*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 Get-Process deskdive, names, hands -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($Bin, [StringComparison]::OrdinalIgnoreCase) } | Stop-Process -Force
 $null = New-Item -ItemType Directory -Force $Bin, $Commands
 
-Write-Step 'Copying Dive'
+Write-Step 'Copying Reflow Dive'
 if (Test-Path -LiteralPath $App) { Remove-Item -LiteralPath $App -Recurse -Force }
 $null = New-Item -ItemType Directory $App
 foreach ($item in 'src', 'package.json', 'package-lock.json', 'LICENSE-APACHE', 'LICENSE-MIT', 'NOTICE', 'THIRD_PARTY_LICENSES') {
@@ -221,7 +221,7 @@ $full = if ($onPath -contains $Commands) { $start } else { "& `"$Commands\$start
 
 Write-Host @"
 
-Dive is installed. Three things only you can do:
+Reflow Dive is installed. Three things only you can do:
 
   1. Sign in to Claude Code, if you have not: run ``claude`` once.
   2. Run: $full

@@ -126,7 +126,7 @@ export async function click(details, at, item) {
   // An icon inside a row, such as a bin, does something else than the row.
   const inner = there.inner && risk.clickNeeds({ name: there.inner, kind: 'button' })
   let needs = (item && risk.clickNeeds({ name: item.name, kind: item.kind })) ?? risk.clickNeeds(real, strict) ?? (inner || null)
-  // Dive itself runs in such a window. Closed by mistake, the phone cannot reach the PC.
+  // Reflow Dive itself runs in such a window. Closed by mistake, the phone cannot reach the PC.
   if (!needs && /^(?:close|sluiten|exit|afsluiten|close (?:tab|window|pane|all tabs)|(?:tabblad|venster|deelvenster) sluiten)\b/i.test(real.name ?? '') && (there.terminal || there.process === 'node' || (there.process && win.shellReason({ process: there.process, class: there.class ?? '' }) && !/^explorer$/i.test(there.process)))) needs = `${real.name} (sluit een opdrachtvenster)`
   // Other buttons at the same spot of a web page. Which one is on top is not certain.
   needs ??= under.map((name) => risk.clickNeeds({ name, kind: 'button' })).find(Boolean) ?? null

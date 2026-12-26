@@ -35,7 +35,7 @@ export async function arrange({ window: number, to }) {
   const wanted = await windowOf(number)
   if (!wanted?.hwnd) throw new Error('there is no window in front')
   if (to === 'close' || to === 'kill') {
-    // Dive itself can run in such a window, and then the phone cannot reach the PC any more.
+    // Reflow Dive itself can run in such a window, and then the phone cannot reach the PC any more.
     const console = win.shellReason({ process: wanted.process ?? '', class: wanted.class ?? '' }) && !/^explorer$/i.test(wanted.process ?? '')
     if (to === 'kill') await yesFirst(`Hard afsluiten: ${wanted.app || wanted.process} (niet opgeslagen werk gaat weg)`)
     else if (console || /^(?:node|deskdive|tailscale.*)$/i.test(wanted.process ?? '')) await yesFirst(`Sluiten: ${wanted.app || wanted.process} (een opdrachtvenster)`)

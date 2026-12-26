@@ -1,5 +1,5 @@
 {
-  "name": "dive-windows",
+  "name": "reflow-dive",
   "version": "0.1.0",
   "description": "Unofficial. Control your Windows PC by voice: local speech-to-text, your own Claude Code, and DeskDive.",
   "type": "module",

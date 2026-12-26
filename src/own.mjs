@@ -15,7 +15,7 @@
 
 import { copyFileSync, existsSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 
-export const HEAD = `# Jouw eigen namen voor Dive. Een per regel. Opslaan is genoeg, opnieuw starten hoeft niet.
+export const HEAD = `# Jouw eigen namen voor Reflow Dive. Een per regel. Opslaan is genoeg, opnieuw starten hoeft niet.
 # Haal het hekje weg om een voorbeeld te gebruiken.
 #
 # Een site:

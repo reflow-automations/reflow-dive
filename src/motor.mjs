@@ -15,12 +15,12 @@ import * as win from './windows.mjs'
 import { WINDOWS } from './windows.mjs'
 
 /**
- * Dive runs its own copy of DeskDive. macOS screen capture times out (error 60)
+ * Reflow Dive runs its own copy of DeskDive. macOS screen capture times out (error 60)
  * for a second DeskDive started from the same path as one that has already captured.
  */
 function deskdivePath() {
   const path = join(BIN, WINDOWS ? 'deskdive.exe' : 'deskdive')
-  if (!existsSync(path)) fail(`Part of Dive is missing (DeskDive). Run ${INSTALLER} again.`)
+  if (!existsSync(path)) fail(`Part of Reflow Dive is missing (DeskDive). Run ${INSTALLER} again.`)
   return path
 }
 
@@ -47,7 +47,7 @@ export async function startMotor() {
       ...(WINDOWS ? { DESKDIVE_HOST_TYPING: '1' } : {}),
     },
   })
-  desk.on('exit', () => fail('Dive lost its connection to the screen (DeskDive closed). Start it again.'))
+  desk.on('exit', () => fail('Reflow Dive lost its connection to the screen (DeskDive closed). Start it again.'))
   process.on('exit', () => desk.kill())
   jsonLines(desk.stdout, (message) => {
     // Typed into the bar at the top of the screen.
@@ -57,7 +57,7 @@ export async function startMotor() {
     replies.get(message.id)?.(message)
     replies.delete(message.id)
     // Somebody waits for that answer, without end. Starting again is better than hanging.
-  }, () => fail('DeskDive gaf een onleesbaar antwoord. Start Dive opnieuw.'))
+  }, () => fail('DeskDive gaf een onleesbaar antwoord. Start Reflow Dive opnieuw.'))
   await rpc('initialize', {
     protocolVersion: '2025-06-18',
     capabilities: {},

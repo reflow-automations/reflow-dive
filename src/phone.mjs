@@ -201,7 +201,7 @@ async function phoneCommand(what, again = false) {
         throw error
       }
       dive.remote = server
-      tell({ drawn: canvas.items.length > 0, ...(process.argv.includes('--opnieuw') ? { reply: 'Dive is net opnieuw gestart. Wat je daarvoor vroeg is misschien niet af.' } : {}) })
+      tell({ drawn: canvas.items.length > 0, ...(process.argv.includes('--opnieuw') ? { reply: 'Reflow Dive is net opnieuw gestart. Wat je daarvoor vroeg is misschien niet af.' } : {}) })
       let locked = null
       lockWatch = setInterval(async () => {
         const now = (await askAx('locked'))?.locked ?? locked ?? false
