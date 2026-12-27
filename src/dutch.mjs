@@ -19,17 +19,17 @@ export const unaccented = (text) => text.normalize('NFD').replace(/\p{M}/gu, '')
 
 // Every word of an approval has to be on one of these lists, so "ja maar verander de datum",
 // "nee", "niet doen" and "stuur het naar Bob" are not approvals.
-export const APPROVING = words('ja jep jawel jazeker akkoord bevestig bevestigd bevestigen goedgekeurd verstuur versturen verzend verzenden stuur')
+export const APPROVING = words('ja jep jawel jazeker akkoord bevestig bevestigd bevestigen goedgekeurd verstuur versturen verzend verzenden stuur accepteer accepteren')
 // Not "top": one letter away from "stop". Not "mooi", "best" or "klopt": remarks.
 export const SOFT = words('oke prima goed zeker perfect tuurlijk natuurlijk graag absoluut')
-export const FILLER = words('ik je jij u we kan kun mag wil wel dan nu en dus even gewoon het dat dit die de wat hem haar getypt typte zei tekst bericht voor mij me uh eh uhm nou hoor druk op is alles ziet eruit klinkt om te toestemming gang alsjeblieft precies klopt weten yes verwijder verwijderen wis wissen weggooien sluit af afsluiten klik betaal betalen')
+export const FILLER = words('ik je jij u we kan kun mag wil wel dan nu en dus even gewoon het dat dit die de wat hem haar getypt typte zei tekst bericht voor mij me uh eh uhm nou hoor druk op is alles ziet eruit klinkt om te toestemming gang alsjeblieft precies klopt weten yes verwijder verwijderen wis wissen weggooien sluit af afsluiten klik betaal betalen ga door verder')
 
 /**
  * "Doe maar" is a yes, but "ja, maar" is the start of an objection that was cut off. So
  * "maar" only counts right after a verb.
  */
 export const withoutMaar = (text) =>
-  DUTCH ? text.replace(/\b(doe|stuur|verstuur|versturen|verzend|verzenden|bevestig|ga|verwijder|verwijderen|wis|wissen|weggooien|sluit|klik|betaal)((?: (?:het bericht|dat bericht|de tekst|die tekst|het|dat|hem|ze|die))?) maar\b(?! (?:niet|eerst|wel))/g, '$1$2') : text
+  DUTCH ? text.replace(/\b(doe|druk|accepteer|accepteren|stuur|verstuur|versturen|verzend|verzenden|bevestig|ga|verwijder|verwijderen|wis|wissen|weggooien|sluit|klik|betaal)((?: (?:het bericht|dat bericht|de tekst|die tekst|het|dat|hem|ze|die))?) maar\b(?! (?:niet|eerst|wel))/g, '$1$2') : text
 
 export const goesAhead = (text) => DUTCH && /^(?:(?:ja|yes|oke|nou|gewoon|dan|nu|hoor|graag|prima|is goed) )*(?:doe(?: (?:het|dat|die))?|ga je gang|(?:dat )?is (?:goed|prima|oke))(?: (?:nu|even|dan))*$/.test(text)
 
@@ -39,12 +39,19 @@ export const goesAhead = (text) => DUTCH && /^(?:(?:ja|yes|oke|nou|gewoon|dan|nu
  */
 export const nearlyYes = (text) => /^(?:ja|jawel|jep|yes|oke|prima|graag)\b/.test(calm(text)) && !/\b(?:maar|niet|geen|eerst|alleen|wacht|nee|anders|liever|behalve|want|en dan|en)\b/.test(calm(text)) && calm(text).split(' ').length <= 6
 
+/** "Klik op OK": then OK is what he wants, and there is nothing to ask. */
+export function tellsToPress(text, name) {
+  const said = calm(text)
+  const wanted = /^(?:ok|oke|okay)$/.test(calm(name)) ? 'ok|oke|okay' : /^(?:ja|yes)$/.test(calm(name)) ? 'ja|yes' : null
+  return Boolean(wanted) && !/\b(?:niet|geen|nooit|not)\b/.test(said) && new RegExp(`\\b(?:klik|druk|tik|kies|click|press)(?: \\S+){0,3} (?:${wanted})\\b`).test(said)
+}
+
 /** "Is het goed" is a question, also when the question mark was not heard. */
 export const asks = (first) => DUTCH && ['is', 'mag', 'kan', 'kun', 'zal', 'wil', 'klinkt', 'ziet', 'wat'].includes(first)
 
 /** A plain no to something that is waiting. "Nou ja" is not a yes either. */
 const NO = /^(?:(?:oh|o|ho|oke|ok|nou|ja)[ ,]+)*(?:nee|neen|no|nope|toch niet|liever niet|niet doen|maar niet|doe (?:het|dat|maar)? ?(?:maar )?niet|niet (?:versturen|verzenden|verwijderen|wissen|klikken|betalen)|don'?t|do not|cancel|annuleer|annuleren|laat maar)\b/
-const calm = (text) => unaccented(text).toLowerCase().replace(/[.!]/g, ' ').replace(/\s+/g, ' ').trim()
+export const calm = (text) => unaccented(text).toLowerCase().replace(/[.!]/g, ' ').replace(/\s+/g, ' ').trim()
 export const meansNo = (text) => NO.test(calm(text))
 
 /** Nothing but a no. "Nee, klik op annuleren" also holds a new command. */
@@ -70,6 +77,62 @@ const ONLY_WRONG = new RegExp(String.raw`^${BEFORE}(?:${WRONG}[ ,]*)+(?:(?:hoor|
 export const corrects = (text) => DUTCH && !text.includes('?') && [CORRECTS, OTHER_ONE, HOLD].some((pattern) => pattern.test(calm(text)))
 /** It is wrong, and nothing about what it should have been. */
 export const onlyWrong = (text) => onlyNo(text) || ONLY_WRONG.test(calm(text))
+
+/**
+ * The bypass, only as a whole sentence: 'on', 'off', 'which', or null. The speech model writes the word
+ * in many ways.
+ */
+const BYPASS = String.raw`(?:de |het |je |mijn |die )?(?:b[iy]e?[ -]?pas{1,2}|bij[ -]?pas{1,2}|bai[ -]?pas{1,2}|bye[ -]?pas{1,2})(?:[ -]?(?:modus|mode|stand|functie|permissions?))?`
+const SET = String.raw`(?:(?:oke|ok|claude|hey|he|en|nou|zeg|kun je|kan je|wil je|mag je)[ ,]+)*(?:(?:zet|doe|schakel|gooi|turn)(?: (?:maar|even|nu|weer))* )?`
+const SOFTLY = String.raw`(?: (?:maar|even|nu|weer|graag|alsjeblieft|zetten|doen))*`
+const BYPASS_ON = new RegExp(String.raw`^(?:${SET}${BYPASS}${SOFTLY} (?:aan(?:zetten|schakelen)?|inschakelen|on)${SOFTLY}|(?:(?:oke|ok|claude|en|nou)[ ,]+)*schakel (?:maar |even |nu )*${BYPASS}${SOFTLY} in${SOFTLY}|(?:oke |ok |claude )*(?:vraag|je hoeft)(?: (?:maar|nu|even))* niet meer (?:om|voor|naar) (?:mijn )?(?:toestemming|een ja)(?: te vragen)?|(?:oke |ok |claude )*doe (?:maar )?alles zonder (?:te vragen|toestemming))$`)
+const BYPASS_OFF = new RegExp(String.raw`^(?:${SET}${BYPASS}${SOFTLY} (?:uit|af|off|stoppen)(?:zetten|schakelen)?${SOFTLY}|(?:oke |ok |claude )*vraag (?:maar |nu |voortaan )*weer (?:eerst|(?:eerst )?om (?:mijn )?toestemming)(?: eerst)?)$`)
+/** Off is wide, because it is always safe: any short sentence about it with a word for less in it. */
+const LESS = /\b(?:uit|uitdoen|uitgezet|uitzetten|uitschakelen|af|eraf|afzetten|weg|weghalen|off|stop|stoppen|stopt|geen|niet|zonder|verwijder|beeindig|annuleer|klaar met)\b/
+const NAMES_BYPASS = new RegExp(String.raw`(?:^| )(?:b[iy]e?-?pas{1,2}|bij-?pas{1,2}|(?:de|die) bij pas{1,2}|by pas{1,2}|bai[ -]?pas{1,2}|bye[ -]pas{1,2})(?:modus|en)?(?= |$)`)
+/** Then the word is part of a text, or of something to look for. */
+const ABOUT_BYPASS = /\b(?:typ|type|schrijf|stuur|mail|app|zoek|google|vertel|zeg (?:tegen|dat)|open|lees|operatie|waarom|hoe|wat)\b/
+const BYPASS_WHICH = new RegExp(String.raw`^(?:staat )?${BYPASS}(?: (?:aan|uit|aan of uit|nog aan|nu aan))?$`)
+/** "Stop, bypass uit!" ends the job as well. "Stop de bypass" is only about the bypass. */
+export const stopsToo = (text) => /^(?:(?:oke|ok|nee|claude|hey|ho)[ ,]+)*(?:stop|wacht|ho)(?: ?[,!.]| (?:de )?b\S+ (?:uit|af)\b)/.test(unaccented(text).toLowerCase().trim())
+export function bypassWord(text) {
+  if (!DUTCH) return null
+  const said = calm(text).replace(/ ?[?!,]+ ?/g, ' ').trim()
+  if (BYPASS_OFF.test(said)) return 'off'
+  if (/^(?:staat|is) /.test(said) && BYPASS_WHICH.test(said.replace(/^is /, 'staat '))) return 'which'
+  if (NAMES_BYPASS.test(said) && LESS.test(said) && !ABOUT_BYPASS.test(said) && said.split(' ').length <= 9) return 'off'
+  if (/\?\s*$/.test(text) || /^staat /.test(said) || new RegExp(`^${BYPASS}$`).test(said)) return BYPASS_WHICH.test(said) ? 'which' : null
+  return BYPASS_ON.test(said) ? 'on' : null
+}
+
+/** "Telefoon aan", "koppel mijn telefoon", "telefoon uit": 'aan', 'koppel', 'uit' or null. Whole sentences only. */
+const PHONE = String.raw`(?:de |mijn |een |m'n )?(?:nieuwe |andere )?telefoon(?:hulp|functie|pagina)?`
+const PLEASE = String.raw`(?:(?:oke|ok|claude|hey|he|en|kun je|kan je|kan jij|kun jij|wil je|ik wil|help me|help|met)[ ,]+)*`
+export function phoneWord(text) {
+  if (!DUTCH) return null
+  const said = calm(text).replace(/ ?[?!,]+ ?/g, ' ').trim()
+  const is = (pattern) => new RegExp(`^${PLEASE}(?:${pattern})(?: (?:maar|even|nu|graag|alsjeblieft))*$`).test(said)
+  if (is(`(?:zet |doe )?${PHONE} (?:maar |weer |even )*uit(?:zetten)?`)) return 'uit'
+  if (is(`(?:koppel|verbind) ${PHONE}|${PHONE} (?:koppel|koppelen|verbinden|instellen|gebruiken)|telefoonhulp|(?:help |hulp )(?:me )?(?:met |bij )${PHONE}|hoe (?:werkt|gaat|doe ik) (?:het|dit|dat) (?:op|met) ${PHONE}|hoe (?:koppel|verbind|gebruik) ik ${PHONE}`)) return 'koppel'
+  return is(`(?:zet |doe )?${PHONE} (?:maar |weer |even )*aan(?:zetten)?`) ? 'aan' : null
+}
+
+/** About the program itself: 'again' to start afresh, 'quit' to close it, or null. Whole sentences only. */
+const ITSELF = String.raw`(?:jezelf|je zelf|reflow dive|reflow ?dive|dive|dit programma|de app)`
+export function aboutItself(text) {
+  if (!DUTCH) return null
+  const said = calm(text).replace(/ ?[?!,]+ ?/g, ' ').trim()
+  const is = (pattern) => new RegExp(`^${PLEASE}(?:${pattern})(?: (?:maar|even|nu|graag|alsjeblieft))*$`).test(said)
+  if (is(`(?:start|starten) (?:jij )?${ITSELF} (?:even |maar |nu )*(?:opnieuw|weer)(?: op)?|(?:jij )?${ITSELF} (?:even |maar )*(?:opnieuw (?:op)?starten|herstarten)|herstart ${ITSELF}`)) return 'again'
+  return is(`sluit (?:jij )?${ITSELF} (?:even |maar |nu )*af|(?:jij )?${ITSELF} (?:even |maar )*afsluiten`) ? 'quit' : null
+}
+
+/**
+ * "Oké, stop maar met de puzzel. Ik zie al dat het lukt": a stop while something runs, with more words
+ * around it. Not when a next command comes with it: that one goes to Claude, and breaks the job off too.
+ */
+const STOPS_IT = new RegExp(String.raw`^${BEFORE}(?:nee[ ,]+)?(?:je (?:mag|kunt|kan) )?(?:nu |maar |even )*(?:stop|stoppen|kap|hou op|houd op|ophouden)(?: (?:nu|maar|even|nou|gewoon|toch))* (?:(?:er|daar|hier)(?: (?:maar|nu|even))? ?mee|met)\b(?!.*\b(?:en|dan) (?!stop)(?:open|klik|ga|typ|doe|zet|maak|zoek|stuur|sluit|pak|neem)\b)`)
+export const stopsJob = (text) => DUTCH && !/\?\s*$/.test(text) && STOPS_IT.test(calm(text))
 
 /** "Dat ging fout": keep the last command, to learn from it. */
 export const reports = (text) => DUTCH && /^(?:(?:oh|o|oke|nou|nee|he|ja|claude)[ ,]+)*(?:(?:dat|dit|die) (?:ging|gaat|liep|deed je) (?:nu )?(?:helemaal |weer )?(?:fout|mis|verkeerd|niet goed)|meld (?:een |deze )?fout)(?: (?:hoor|joh|nu|weer))*$/.test(calm(text))

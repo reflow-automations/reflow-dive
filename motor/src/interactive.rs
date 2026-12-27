@@ -82,7 +82,7 @@ pub async fn run(control: &ControlHandle, prompt: Option<String>) -> Result<(), 
                     writing = true;
                 }
                 // Only sent when another program answers commands, never to this one.
-                SessionEvent::Typed(_) => {}
+                SessionEvent::Typed(_) | SessionEvent::Bypass => {}
                 SessionEvent::Error(reason) => {
                     eprintln!("{reason}");
                     failed = true;

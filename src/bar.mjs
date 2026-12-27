@@ -5,11 +5,11 @@
 import { t } from './dutch.mjs'
 import { say } from './log.mjs'
 import { desk } from './motor.mjs'
-import { FOR_PHONE } from './settings.mjs'
+import { MUTED_AT_START } from './settings.mjs'
 import { WINDOWS } from './windows.mjs'
 
 /** The microphone is off. */
-export let muted = FOR_PHONE
+export let muted = MUTED_AT_START
 
 /** Shows sound waves and a few words in the bar, so it is clear that it hears you. */
 export const bar = {

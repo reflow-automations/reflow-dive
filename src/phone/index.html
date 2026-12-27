@@ -7,6 +7,7 @@
 <title>Reflow Dive</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg">
+<link rel="apple-touch-icon" href="/icon-192.png">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -38,24 +39,27 @@
 <main id="remote" hidden>
   <header>
     <span id="dot"></span><span id="status" role="status">Verbinden</span>
+    <button id="menu" aria-expanded="false" aria-controls="more" aria-label="Meer knoppen"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
     <button id="stop">STOP</button>
   </header>
   <figure>
     <button id="enlarge" aria-label="Beeld groot of klein maken"><img id="screen" alt="Scherm van je pc"></button>
-    <div id="screens" role="group" aria-label="Kies een scherm" hidden></div>
-    <figcaption><span id="screenNote">Nog geen beeld</span><button id="wipe" hidden>Wis tekening</button><button id="live" aria-pressed="true">Zet beeld stil</button></figcaption>
   </figure>
   <section id="words">
     <button id="heard" hidden aria-label="Verbeter wat hij hoorde"></button>
     <p id="reply" aria-live="polite"></p>
-    <div id="after"><button id="wrong" hidden>Dat ging fout</button><button id="aloud" aria-pressed="false">Lees voor: uit</button></div>
   </section>
-  <form id="textForm">
-    <input id="text" placeholder="Of typ hier" aria-label="Opdracht typen" autocomplete="off" maxlength="2000">
-    <button>Stuur</button>
-  </form>
-  <button id="talk" class="main"><canvas id="wave" width="240" height="40" aria-hidden="true"></canvas><span id="talkLabel">Houd vast en praat</span></button>
-  <button id="lock">Vergrendel pc</button>
+  <div id="more">
+    <div id="screens" role="group" aria-label="Kies een scherm" hidden></div>
+    <div id="caption"><span id="screenNote">Nog geen beeld</span><button id="wipe" hidden>Wis tekening</button><button id="live" aria-pressed="true">Zet beeld stil</button></div>
+    <div id="after"><button id="wrong" hidden>Dat ging fout</button><button id="aloud" aria-pressed="false">Lees voor: uit</button></div>
+    <form id="textForm">
+      <input id="text" placeholder="Of typ hier" aria-label="Opdracht typen" autocomplete="off" maxlength="2000">
+      <button>Stuur</button>
+    </form>
+    <div id="below"><button id="bypass" aria-pressed="false">Bypass: uit</button><button id="lock">Vergrendel pc</button></div>
+  </div>
+  <button id="talk" class="main"><canvas id="wave" width="240" height="40" aria-hidden="true"></canvas><svg id="mic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg><span id="talkLabel">Houd vast en praat</span></button>
 </main>
 
 <dialog id="review">

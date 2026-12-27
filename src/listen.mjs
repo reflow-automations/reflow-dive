@@ -25,6 +25,7 @@
 import process from 'node:process'
 import { createInterface } from 'node:readline'
 import { bar, setMuted } from './bar.mjs'
+import { showBypass } from './bypass.mjs'
 import { readReplies, startClaude } from './claude.mjs'
 import { handle } from './commands.mjs'
 import { t } from './dutch.mjs'
@@ -33,17 +34,20 @@ import { fail, say } from './log.mjs'
 import { startListening } from './microphone.mjs'
 import { startMotor } from './motor.mjs'
 import { readStartMenu } from './opening.mjs'
-import { phoneOff, phoneOn, phones, phoneWord, tidyPhone } from './phone.mjs'
+import { phoneByItself, phoneOff, phoneOn, phones, phoneWord, tidyPhone } from './phone.mjs'
 import { startReader } from './reader.mjs'
-import { FOR_PHONE, INSTALLER, MODEL } from './settings.mjs'
+import { INSTALLER } from './settings.mjs'
 import { startWhisper, whisperReady, whisperUnavailable } from './speech.mjs'
 import { keepGoing, phoneWanted, takeOver } from './startup.mjs'
+import { usage } from './state.mjs'
 import { WINDOWS } from './windows.mjs'
 
 if (WINDOWS && process.argv.includes('--opstart')) {
   await keepGoing()
   process.exit(0)
 }
+// Its own window has to say what it is: commands are never typed in here.
+process.title = 'Reflow Dive'
 await takeOver()
 await startMotor()
 startReader()
@@ -71,13 +75,10 @@ for (const signal of ['SIGINT', 'SIGHUP', 'SIGBREAK']) process.on(signal, () => 
 // One command that goes wrong must not take the rest with it.
 process.on('unhandledRejection', (error) => say(`  Error: ${error?.message ?? error}`))
 
-say(t(`Reflow Dive is listening · ${MODEL}. Just talk. Type stop, mute, unmute or quit.`, `Reflow Dive luistert · ${MODEL}. Praat maar. Of typ: stop, mute, unmute of quit.`))
+say(t(`Reflow Dive is listening · ${usage.model}. Just talk. Type stop, mute, unmute or quit.`, `Reflow Dive luistert · ${usage.model}. Praat maar. Of typ: stop, mute, unmute of quit.`))
 bar.rest()
-if (FOR_PHONE) {
-  // For someone who is not at home: nobody there should be able to give commands by voice.
-  setMuted(true)
-}
-if (phoneWanted) void phoneOn()
-else if (phones?.list.length) say('De telefoon staat uit. Typ: telefoon aan')
+if (WINDOWS) showBypass()
+if (phoneWanted || phoneByItself()) void phoneOn()
+else if (phones?.list.length) say('De telefoon staat uit. Zeg of typ: telefoon aan')
 await readReplies().catch((error) => fail(`${t('Claude Code has stopped', 'Claude Code is gestopt')}: ${error?.message ?? error}`))
 fail(t('Claude Code has stopped. Start Reflow Dive again.', 'Claude Code is gestopt. Start Reflow Dive opnieuw.'))

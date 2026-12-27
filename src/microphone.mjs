@@ -13,8 +13,9 @@ import { quickSteps } from './quick.mjs'
 import { askAx } from './reader.mjs'
 import { likelyWords, lookAhead, lookUpNames } from './screen.mjs'
 import { whisperHasTime, whisperTranscribe } from './speech.mjs'
+import { phoneByItself } from './phone.mjs'
 import { phoneWanted } from './startup.mjs'
-import { BADLY, dive } from './state.mjs'
+import { BADLY, dive, heardByPhone } from './state.mjs'
 import { listOf } from './steps.mjs'
 import { WINDOWS } from './windows.mjs'
 import { approves, isStop } from './words.mjs'
@@ -141,10 +142,13 @@ function utterances(onUtterance) {
   }
 }
 
+/** The phone is on, or is about to be. */
+const phoneToo = () => Boolean(dive.remote) || phoneWanted || phoneByItself()
+
 /** The microphone picked in Windows. ffmpeg has no word for "the default one" there. */
 async function windowsMicrophone() {
   const name = process.env.CLAUDE_DIVE_MIC ?? (await askAx('microphone'))?.device
-  if (!name && (dive.remote || phoneWanted)) return null
+  if (!name && phoneToo()) return null
   if (!name) fail('No microphone found. Pick one under Settings > System > Sound, or put its name in CLAUDE_DIVE_MIC.')
   if (!micGone) say(`Microphone: ${name}`)
   return ['-f', 'dshow', '-audio_buffer_size', '50', '-i', `audio=${name}`]
@@ -158,7 +162,7 @@ async function openMicrophone(onFrame) {
   const at = process.argv.indexOf('--input')
   const sound = at > 0 ? ['-re', '-i', process.argv[at + 1]] : WINDOWS ? await windowsMicrophone() : ['-f', 'avfoundation', '-i', ':default']
   // The phone does not need this microphone: a headset that went along must not end everything.
-  const optional = at < 0 && (dive.remote || phoneWanted)
+  const optional = at < 0 && phoneToo()
   const again = (why) => {
     if (!micGone) say(`Microfoon van de pc doet het niet (${why}). Ik probeer het af en toe weer.`)
     micGone = true
@@ -179,7 +183,7 @@ async function openMicrophone(onFrame) {
   tape.stderr.on('data', (data) => micGone || log(`microphone: ${data.toString().trim().slice(0, 300)}`))
   tape.on('error', (error) => optional ? again(error.message) : fail(`ffmpeg is needed for the microphone: ${WINDOWS ? 'winget install Gyan.FFmpeg' : 'brew install ffmpeg'}`))
   tape.on('exit', (code) => {
-    if (at < 0 && (dive.remote || phoneWanted)) return again(code)
+    if (at < 0 && phoneToo()) return again(code)
     if (at < 0) fail(`The microphone stopped (${code}). Check that this terminal is allowed under ${WINDOWS ? 'Settings > Privacy & security > Microphone' : 'System Settings > Privacy & Security > Microphone'}.`)
   })
 }
@@ -196,6 +200,6 @@ export const startListening = () =>
       // "Ga naar de", a pause, "stop": those last words stand on their own.
       const alone = ({ text }) => isStop(text) || dutch.corrects(text) || dutch.meansNo(text)
       const words = tail ? write(tail).then((last) => (alone(last) ? last : whole()), whole) : whole()
-      words.then(async ({ text, sure }) => ((await locked)?.locked || dutch.isNoise(text) || (brief && !(sure > BADLY && (isStop(text) || dutch.meansNo(text) || approves(text)))) ? undefined : handle(text, { mine, saidAt: begun, during, ended, sure })), (err) => say(`  Could not hear that: ${err.message}`))
+      words.then(async ({ text, sure }) => ((!isStop(text) && heardByPhone(text, begun, ended)) || (await locked)?.locked || dutch.isNoise(text) || (brief && !(sure > BADLY && (isStop(text) || dutch.meansNo(text) || approves(text)))) ? undefined : handle(text, { mine, saidAt: begun, during, ended, sure })), (err) => say(`  Could not hear that: ${err.message}`))
     }),
   )

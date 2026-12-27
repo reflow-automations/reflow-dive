@@ -20,13 +20,13 @@ async function setup(more = {}) {
   const note = (name) => async (...args) => void calls.push([name, ...args])
   const view = async (number) => (calls.push(['view', number]), number !== 3)
   const live = async (seen) => (seen === 'locked' ? null : { same: seen === '1-abc', tag: '1-abc', screens: 2, screen: 1, type: 'image/jpeg', data: Buffer.from('now') })
-  const hooks = { live, view, talk: note('talk'), text: note('text'), answer: note('answer'), stop: note('stop'), lock: note('lock'), gone: note('gone'), pressed: note('pressed'), here: () => {}, released: note('released'), wipe: note('wipe'), screen: async (fresh) => ({ type: 'image/png', data: Buffer.from(fresh ? 'new' : 'kept'), at: Date.now() - 65_000 }) }
-  const remote = await startRemote({ port: 0, host: HOST, owner: OWNER, phones, hooks, ...more })
+  const hooks = { live, view, talk: note('talk'), text: note('text'), answer: note('answer'), stop: note('stop'), lock: note('lock'), bypass: note('bypass'), gone: note('gone'), pressed: note('pressed'), here: () => {}, released: note('released'), wipe: note('wipe'), screen: async (fresh) => ({ type: 'image/png', data: Buffer.from(fresh ? 'new' : 'kept'), at: Date.now() - 65_000 }) }
+  const remote = await startRemote({ port: 0, host: HOST, owner: OWNER, self: ['100.64.0.1', 'fd7a:115c:a1e0::1'], phones, hooks, ...more })
   opened.push(remote)
   /** A request as Tailscale passes it on. Set a header to null to leave it out. */
   const ask = (method, path, { body, cookie, ...headers } = {}) =>
     new Promise((resolve, reject) => {
-      const all = { host: HOST, 'tailscale-user-login': OWNER, ...(method === 'POST' ? { origin: `https://${HOST}`, 'x-dive': '1', 'content-type': 'application/json' } : {}), ...(cookie ? { cookie } : {}), ...headers }
+      const all = { host: HOST, 'tailscale-user-login': OWNER, 'x-forwarded-for': '100.64.0.9', ...(method === 'POST' ? { origin: `https://${HOST}`, 'x-dive': '1', 'content-type': 'application/json' } : {}), ...(cookie ? { cookie } : {}), ...headers }
       for (const name of Object.keys(all)) if (all[name] === null) delete all[name]
       const out = request({ port: remote.port, host: '127.0.0.1', method, path, headers: all, setHost: false }, (response) => {
         let text = ''
@@ -43,6 +43,23 @@ async function setup(more = {}) {
   return { ask, calls, file, pair, phones, remote, later: (ms) => (time += ms) }
 }
 
+test('the parts of the page for a computer that is off are there, and nothing private is kept', async () => {
+  const { ask } = await setup()
+  const { text } = await ask('GET', '/sw.js')
+  const files = JSON.parse(text.match(/const FILES = (\[.*\])/)[1].replaceAll("'", '"'))
+  for (const path of [...files, '/icon-192.png', '/icon-512.png']) assert.equal((await ask('GET', path)).status, 200, path)
+  assert.deepEqual(files.filter((path) => !/^\/(?:offline|style|icon)\./.test(path)), [])
+})
+
+test('gap 1: a browser on this computer itself gets nothing, also not a code to pair', async () => {
+  const { ask, phones, calls } = await setup()
+  for (const from of ['100.64.0.1', 'FD7A:115C:A1E0::1', '::ffff:100.64.0.1', '127.0.0.1', '100.64.0.9, 100.64.0.1', '', null]) {
+    assert.equal((await ask('GET', '/', { 'x-forwarded-for': from })).status, 403, String(from))
+    assert.equal((await ask('POST', '/pair', { 'x-forwarded-for': from, body: { code: phones.newCode(), pin: PIN } })).status, 403, String(from))
+  }
+  assert.deepEqual([phones.list.length, calls.length], [0, 0])
+})
+
 test('only the owner, through the right name, gets anything at all', async () => {
   const { ask } = await setup()
   assert.equal((await ask('GET', '/')).status, 200)
@@ -54,7 +71,7 @@ test('only the owner, through the right name, gets anything at all', async () =>
 
 test('without a paired and unlocked phone nothing works', async () => {
   const { ask, calls, pair, later } = await setup()
-  for (const [method, path] of [['GET', '/screen'], ['GET', '/live'], ['POST', '/view'], ['GET', '/events'], ['POST', '/talk'], ['POST', '/text'], ['POST', '/answer'], ['POST', '/stop'], ['POST', '/lock']])
+  for (const [method, path] of [['GET', '/screen'], ['GET', '/live'], ['POST', '/view'], ['GET', '/events'], ['POST', '/talk'], ['POST', '/text'], ['POST', '/answer'], ['POST', '/stop'], ['POST', '/lock'], ['POST', '/bypass']])
     assert.equal((await ask(method, path, { body: method === 'POST' ? { text: 'open slack' } : undefined })).status, 401, path)
   const cookie = await pair()
   assert.equal((await ask('GET', '/screen', { cookie })).status, 200)
@@ -246,4 +263,15 @@ test('a piece of speech says when it was said and whether the user talks on', as
   assert.equal((await ask('POST', '/released', { cookie, body: { press: '17-1' } })).status, 200)
   assert.equal((await ask('POST', '/wipe', { cookie, body: {} })).status, 200)
   assert.deepEqual(calls.slice(2), [['released', '17-1'], ['wipe']])
+})
+
+test('the bypass goes on and off by the button, and only to what it says', async () => {
+  const { ask, calls, pair } = await setup()
+  const cookie = await pair()
+  assert.equal((await ask('POST', '/bypass', { cookie, body: { on: true } })).status, 200)
+  assert.equal((await ask('POST', '/bypass', { cookie, body: { on: false } })).status, 200)
+  assert.equal((await ask('POST', '/bypass', { cookie, body: { on: 'true' } })).status, 400)
+  assert.equal((await ask('POST', '/bypass', { cookie, body: { on: true }, origin: 'https://evil.example' })).status, 403)
+  assert.equal((await ask('GET', '/bypass', { cookie })).status, 404)
+  assert.deepEqual(calls, [['bypass', true], ['bypass', false]])
 })

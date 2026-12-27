@@ -32,25 +32,35 @@ figure { margin: 0; }
 /* STOP stays within reach while the picture is big. */
 body:has(#enlarge.big) header { position: fixed; inset: 0 0 auto 0; z-index: 6; padding: 8px 16px; background: rgb(19 28 43 / 0.88); }
 #enlarge.big img { margin-top: 64px; height: calc(100dvh - 64px); }
-#screens { display: flex; gap: 8px; margin-top: 8px; }
+/* Upright, these are rows of the page like any other, in this order. */
+#more { display: contents; }
+#words { order: 1; }
+#after { order: 2; }
+#textForm { order: 3; }
+#talk { order: 4; }
+#below { order: 5; }
+#menu, #mic { display: none; }
+#screens { display: flex; gap: 8px; margin-top: -6px; }
 #screens button { flex: 1; min-height: 44px; padding: 8px; font-size: 15px; }
 #screens button[aria-pressed="true"] { border-color: var(--accent); }
-figcaption { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; color: var(--soft); font-size: 14px; }
+#caption { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: -6px; color: var(--soft); font-size: 14px; }
 #screenNote { flex: 1; }
-figcaption button { font-size: 14px; padding: 8px 12px; min-height: 40px; }
+#caption button { font-size: 14px; padding: 8px 12px; min-height: 40px; }
 #words { flex: 1; display: flex; flex-direction: column; gap: 8px; }
 #heard { color: var(--soft); text-align: left; font-weight: 400; border: 0; background: none; padding: 0; min-height: 0; overflow-wrap: anywhere; }
 #heard::after { content: " ✎"; }
-#after { display: flex; gap: 8px; margin-top: auto; }
+#after { display: flex; gap: 8px; margin-top: -6px; }
 #after button { font-size: 14px; padding: 8px 12px; min-height: 40px; color: var(--soft); }
 #after button[aria-pressed="true"] { border-color: var(--accent); color: var(--ink); }
-#reply { font-size: 19px; }
+#reply { font-size: 19px; white-space: pre-line; }
 #textForm { display: flex; gap: 8px; }
 #talk { min-height: 128px; border-radius: 24px; font-size: 20px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 #talk.live { background: #e0811a; }
 #talk:disabled { opacity: 0.5; }
 #wave { width: 240px; height: 40px; }
-#lock { color: var(--soft); font-size: 15px; }
+#below { display: flex; gap: 8px; }
+#below button { flex: 1; color: var(--soft); font-size: 15px; }
+#below #bypass[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 dialog { width: min(520px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; background: var(--panel); color: var(--ink); border: 2px solid var(--accent); border-radius: 18px; padding: 18px; }
 dialog[open] { display: flex; flex-direction: column; gap: 12px; }
 dialog::backdrop { background: rgb(0 0 0 / 0.7); }
@@ -64,3 +74,46 @@ dialog::backdrop { background: rgb(0 0 0 / 0.7); }
 #yes:disabled { opacity: 0.45; }
 #yes { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 #talk:not(.live) #wave { display: none; }
+
+/* Held sideways: the screen of the computer fills the phone, with buttons like in a game. The
+   picture stands against the left, so the buttons are in the strip that is left over. */
+.game, .game body { overflow: hidden; background: #000; }
+.game #remote { --rail: calc(max(14px, env(safe-area-inset-right)) + 108px); --left: max(10px, env(safe-area-inset-left)); position: fixed; inset: 0; min-height: 0; max-width: none; padding: 0; display: block; background: #000; }
+.game header { display: contents; }
+.game #enlarge { position: fixed; inset: 0 0 0 env(safe-area-inset-left); width: auto; height: 100%; border-radius: 0; }
+.game #screen { width: 100%; height: 100%; min-height: 0; border: 0; border-radius: 0; object-fit: contain; object-position: left center; }
+.game #stop, .game #menu, .game #talk { position: fixed; z-index: 3; right: max(14px, env(safe-area-inset-right)); padding: 0; border-radius: 50%; display: grid; place-items: center; }
+.game #stop { top: 12px; width: 64px; height: 64px; margin-right: 16px; font-size: 15px; background: rgb(200 30 30 / 0.78); border-color: rgb(255 255 255 / 0.35); }
+.game #menu { top: calc(50% - 40px); width: 48px; height: 48px; margin-right: 24px; background: rgb(19 28 43 / 0.6); border-color: rgb(255 255 255 / 0.3); }
+.game #menu svg { width: 24px; fill: currentColor; }
+.game #menu.bypass { color: var(--accent); border-color: var(--accent); }
+.game #talk { bottom: max(14px, env(safe-area-inset-bottom)); width: 96px; height: 96px; min-height: 0; background: rgb(247 149 29 / 0.5); border: 2px solid rgb(255 255 255 / 0.5); color: #fff; }
+.game #talk.live { background: rgb(247 149 29 / 0.92); border-color: #fff; }
+.game #mic { display: block; width: 40px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.game #talk.live #mic { display: none; }
+.game #wave { width: 72px; height: 36px; }
+.game #talkLabel { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.game #dot { position: fixed; z-index: 2; top: 14px; left: var(--left); width: 11px; height: 11px; box-shadow: 0 0 0 2px rgb(0 0 0 / 0.5); }
+/* What he says comes over the picture for a moment, like subtitles. */
+.game #status, .game #words { position: fixed; z-index: 2; background: rgb(2 6 23 / 0.8); border-radius: 10px; opacity: 0; visibility: hidden; transition: opacity 0.5s, visibility 0.5s; }
+.game #status.fresh, .game #status.stays, .game #words.fresh { opacity: 1; visibility: visible; transition-duration: 0.12s; }
+.game #status { top: 7px; left: calc(var(--left) + 20px); max-width: calc(100% - var(--rail) - var(--left) - 30px); padding: 2px 10px; font-size: 14px; }
+.game #words { left: var(--left); bottom: max(12px, env(safe-area-inset-bottom)); width: fit-content; max-width: min(620px, calc(100% - var(--rail) - var(--left) - 10px)); max-height: 46%; overflow: auto; padding: 8px 14px; gap: 2px; }
+.game #words > * { flex: none; }
+.game #heard { font-size: 14px; }
+.game #reply { font-size: 17px; }
+.game #reply:empty { display: none; }
+/* A picture that is not live has to say so, also when nothing else is shown. */
+.game figure[data-note]::after { content: attr(data-note); position: fixed; z-index: 2; top: 38px; left: calc(var(--left) + 20px); padding: 2px 10px; border-radius: 10px; background: rgb(2 6 23 / 0.8); color: #ffd7a3; font-size: 14px; }
+/* Everything else, beside the buttons: STOP and talking stay within reach. */
+.game #more { position: fixed; z-index: 4; top: 0; bottom: 0; right: var(--rail); width: min(340px, calc(100% - var(--rail))); overflow: auto; flex-direction: column; gap: 10px; padding: 12px; background: rgb(19 28 43 / 0.95); }
+.game #more:not(.open) { display: none; }
+.game #more.open { display: flex; }
+.game #more > * { flex: none; margin-top: 0; }
+.game #textForm { order: -1; }
+.game dialog { width: min(860px, calc(100vw - 24px)); padding: 14px; }
+.game dialog[open] { display: grid; grid-template-columns: 1.3fr 1fr; gap: 8px 14px; align-content: start; }
+.game #shot { grid-column: 1; grid-row: 1 / span 7; align-self: start; }
+.game dialog > :not(#shot) { grid-column: 2; }
+.game #what { font-size: 18px; }
+@media (prefers-reduced-motion: reduce) { .game #status, .game #words { transition: none; } }

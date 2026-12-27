@@ -46,6 +46,17 @@ impl BarSize {
 pub(super) enum Sizer {
     Shrink,
     Grow,
+    /// Not a size: the button that turns the questions of the host off and on.
+    Bypass,
+}
+
+impl Sizer {
+    fn width(self) -> u32 {
+        match self {
+            Self::Bypass => 66,
+            _ => 26,
+        }
+    }
 }
 
 pub(super) struct Bar {
@@ -109,6 +120,12 @@ impl Bar {
     /// The size on screen, which the state can raise above the user's choice.
     pub fn shown(&self, state: &PillState) -> BarSize {
         match state {
+            // A dot cannot say that nothing is asked any more.
+            PillState::Ready | PillState::Listening
+                if self.size == BarSize::Mini && self.voice.bypass == Some(true) =>
+            {
+                BarSize::Compact
+            }
             PillState::Ready | PillState::Listening => self.size,
             PillState::Running if self.size == BarSize::Mini => BarSize::Compact,
             PillState::Running => self.size,
@@ -126,8 +143,12 @@ impl Bar {
         }
         let running = *state == PillState::Running;
         let mut sizers = vec![];
+        if self.voice.bypass.is_some() && shown != BarSize::Mini {
+            sizers.push(Sizer::Bypass);
+        }
+        let held = running || (self.size == BarSize::Mini && shown == BarSize::Compact);
         // Shrinking a running Compact would change nothing on screen, so it is not offered.
-        if shown != BarSize::Mini && !(running && shown == BarSize::Compact) {
+        if shown != BarSize::Mini && !(held && shown == BarSize::Compact) {
             sizers.push(Sizer::Shrink);
         }
         if shown != BarSize::Full {
@@ -152,21 +173,22 @@ impl Bar {
         let mut layout = match shown {
             BarSize::Full => {
                 let mut layout = base;
-                let extra = px(34);
+                let shown_here: Vec<_> = sizers.iter().take(2).collect();
+                let extra = px(6 + shown_here.iter().map(|s| s.width() + 2).sum::<u32>());
                 if !sizers.is_empty() && layout.bounds.width + extra <= host.width {
                     let height = layout.bounds.height;
                     let mut x = layout.bounds.width + px(2);
-                    for (slot, sizer) in sizers.iter().enumerate().take(1) {
+                    for (slot, sizer) in shown_here.into_iter().enumerate() {
                         layout.sizers[slot] = Some((
                             Rect {
                                 x: x as i32,
                                 y: (height.saturating_sub(px(36)) / 2) as i32,
-                                width: px(26),
+                                width: px(sizer.width()),
                                 height: px(36),
                             },
                             *sizer,
                         ));
-                        x += px(28);
+                        x += px(sizer.width() + 2);
                     }
                     layout.bounds.width += extra;
                 }
@@ -186,25 +208,23 @@ impl Bar {
                     x += 84;
                     rect
                 });
-                let mut slots = [None, None];
-                for (slot, sizer) in sizers.iter().enumerate().take(2) {
+                let mut slots = [None; 3];
+                for (slot, sizer) in sizers.iter().enumerate().take(3) {
                     slots[slot] = Some((
                         Rect {
                             x,
                             y: 6,
-                            width: 26,
+                            width: sizer.width(),
                             height: 36,
                         },
                         *sizer,
                     ));
-                    x += 28;
+                    x += sizer.width() as i32 + 2;
                 }
                 let width = (x + 6) as u32;
                 small(width, height, words, stop, slots).physical(host, sized(width, height), scale)
             }
-            BarSize::Mini => {
-                small(48, 48, 0, None, [None, None]).physical(host, sized(48, 48), scale)
-            }
+            BarSize::Mini => small(48, 48, 0, None, [None; 3]).physical(host, sized(48, 48), scale),
         };
         // Same top center as the default spot, then the user's offset, kept on the display.
         let (w, h) = (layout.bounds.width, layout.bounds.height);
@@ -225,6 +245,22 @@ impl Bar {
             height: h.min(host.height),
         };
         layout
+    }
+
+    /// Whether this press was on the bypass button. A drag that began on it only moves the Pill,
+    /// and the second press of a double-click must not turn it back at once.
+    pub fn pressed_bypass(
+        layout: &PillLayout,
+        local: (i32, i32),
+        moved: (i32, i32),
+        clicks: u32,
+    ) -> Option<bool> {
+        let on_it = layout
+            .sizers
+            .iter()
+            .flatten()
+            .any(|(rect, sizer)| *sizer == Sizer::Bypass && rect.contains(local.0, local.1));
+        (on_it && moved == (0, 0)).then_some(clicks == 1)
     }
 
     /// Handles a press that was let go: a drag, a double-click or a size change.
@@ -260,9 +296,10 @@ impl Bar {
                 .iter()
                 .flatten()
                 .find(|(rect, _)| rect.contains(local.0, local.1))
-                .map(|(_, sizer)| match sizer {
-                    Sizer::Shrink => shown.smaller(),
-                    Sizer::Grow => shown.bigger(),
+                .and_then(|(_, sizer)| match sizer {
+                    Sizer::Shrink => Some(shown.smaller()),
+                    Sizer::Grow => Some(shown.bigger()),
+                    Sizer::Bypass => None,
                 })
         };
         match next {
@@ -287,7 +324,7 @@ fn small(
     height: u32,
     status: u32,
     stop: Option<Rect>,
-    sizers: [Option<(Rect, Sizer)>; 2],
+    sizers: [Option<(Rect, Sizer)>; 3],
 ) -> PillLayout {
     let whole = Rect {
         x: 0,
@@ -392,7 +429,7 @@ mod tests {
                         upstream.editor
                     )
                 );
-                assert_eq!(l.sizers, [None, None]);
+                assert_eq!(l.sizers, [None; 3]);
             }
         }
     }
@@ -452,6 +489,49 @@ mod tests {
         assert_eq!(grow, grow_now);
         assert!(b.release(&state, &l, (grow.x + 1, grow.y + 1), (0, 0), 1));
         assert_eq!(b.size, BarSize::Full);
+    }
+
+    #[test]
+    fn the_bypass_button_is_there_at_every_size_and_says_when_it_is_on() {
+        let state = PillState::Ready;
+        for size in [BarSize::Compact, BarSize::Full] {
+            let mut b = bar(size);
+            assert!(
+                !b.sizers(&state).contains(&Sizer::Bypass),
+                "a host that never spoke of it gets no button"
+            );
+            b.voice.bypass = Some(false);
+            for state in [PillState::Ready, PillState::Listening, PillState::Running] {
+                let l = b.arrange(&state, base(&state));
+                let (rect, _) = *l
+                    .sizers
+                    .iter()
+                    .flatten()
+                    .find(|(_, s)| *s == Sizer::Bypass)
+                    .expect("the button is shown");
+                assert!(rect.x >= 0 && rect.x + rect.width as i32 <= l.bounds.width as i32);
+                for (other, sizer) in l.sizers.iter().flatten() {
+                    assert!(
+                        *sizer == Sizer::Bypass || other.x >= rect.x + rect.width as i32,
+                        "buttons lie next to each other"
+                    );
+                }
+                if let Some(stop) = l.stop {
+                    assert!(stop.x + stop.width as i32 <= rect.x);
+                }
+                let at = (rect.x + 3, rect.y + 3);
+                assert_eq!(Bar::pressed_bypass(&l, at, (0, 0), 1), Some(true));
+                assert_eq!(Bar::pressed_bypass(&l, at, (0, 0), 2), Some(false));
+                assert_eq!(Bar::pressed_bypass(&l, at, (30, 0), 1), None);
+                assert_eq!(Bar::pressed_bypass(&l, (3, 3), (0, 0), 1), None);
+                assert_eq!(l.hit_test(&state, at.0, at.1, Instant::now()), None);
+            }
+        }
+        let mut b = bar(BarSize::Mini);
+        b.voice.bypass = Some(false);
+        assert_eq!(b.shown(&state), BarSize::Mini);
+        b.voice.bypass = Some(true);
+        assert_eq!(b.shown(&state), BarSize::Compact);
     }
 
     #[test]

@@ -12,8 +12,9 @@ import { z } from 'zod'
 import { checkOrder, toFractions } from './aim.mjs'
 import { afterNo, review, showDraft, stoppedSince } from './asking.mjs'
 import { bar } from './bar.mjs'
-import { AFTER_BIG, asides, becomesBig, big, BIG_MEMORY, passed, passOn, shift } from './bigjob.mjs'
+import { AFTER_BIG, asides, becomesBig, big, BIG_MEMORY, gear, passed, passOn, shift } from './bigjob.mjs'
 import * as brief from './brief.mjs'
+import { bypassOn } from './bypass.mjs'
 import { PROMPT, STEP } from './brief.mjs'
 import { quickly } from './commands.mjs'
 import * as dutch from './dutch.mjs'
@@ -25,9 +26,9 @@ import { startMenu } from './opening.mjs'
 import { phonePicture } from './phone.mjs'
 import { askAx } from './reader.mjs'
 import { currentScreen, describe, screenAhead, sight } from './screen.mjs'
-import { EFFORT, MODEL } from './settings.mjs'
+import { EFFORT } from './settings.mjs'
 import { showAnswer } from './showing.mjs'
-import { direct, dive, freshNews, halted, inbox, news, own, pause, refresh, story, tell } from './state.mjs'
+import { direct, dive, freshNews, halted, inbox, news, own, pause, refresh, story, tell, usage } from './state.mjs'
 import { hands, lifted, runSteps } from './steps.mjs'
 import { moreToSay } from './talking.mjs'
 import * as win from './windows.mjs'
@@ -83,14 +84,17 @@ const handsServer = createSdkMcpServer({
           return { content: [{ type: 'text', text: 'Not done again: exactly these steps changed nothing a moment ago. Take another way, or use wait_for when it only needs time.' }] }
         }
         try {
-          const { content, proven } = await runSteps({ steps: checkOrder(steps).map((step) => toFractions(step, sight, dive.closeUp?.picture)), raw: steps, last: Boolean(done?.trim()) && !mine })
+          const { content, proven, broken } = await runSteps({ steps: checkOrder(steps).map((step) => toFractions(step, sight, dive.closeUp?.picture)), raw: steps, last: Boolean(done?.trim()) && !mine })
           const repeats = steps.some((step) => step.scroll || step.sound || step.hold_ms || step.times || step.wait_for || step.wait_ms || step.read)
           dive.inVain = !repeats && /NOTHING CHANGED/.test(content[0].text) ? list : ''
           if (mine) {
-            mine.round(steps, content[0].text)
+            // What he broke off did not go wrong.
+            mine.round(steps, broken ? '' : content[0].text)
             if (!halted() && !dive.talkedOn) await passOn()
             return { content }
           }
+          // A small job hears him too, when it was broken off for that or takes more than a moment.
+          if (!proven && !halted() && !dive.talkedOn && (broken || story.now?.rounds >= 2)) await passOn()
           // Claude says that this is all of it, and the program saw that it worked. Then there is
           // nothing left to look at, and the next command can start at once.
           if (done && proven && !halted() && !dive.talkedOn && !moreToSay()) {
@@ -243,8 +247,9 @@ async function* commands() {
           ? next.whole ? [] : [brief.BIG_RULES]
           : [`A big job is not finished. Only go on with it when he asks. ${dive.job.card()}`]
     dive.inVain = ''
+    const free = bypassOn() ? ['He switched the questions off for now. So do not ask him either whether you may send or delete something. Do only what he said, and once'] : []
     const mouse = next.from === 'phone' ? [] : await whereHePoints(next, screen)
-    const said = [...before, ...mouse, ...freshNews(), ...about, ...goesOn, ...started, ...badly, ...hints].map((line) => `[${line}]`).concat(next.text).join('\n')
+    const said = [...before, ...free, ...mouse, ...freshNews(), ...about, ...goesOn, ...started, ...badly, ...hints].map((line) => `[${line}]`).concat(next.text).join('\n')
     const content = [{ type: 'text', text: screen ? `${said}\n\n[${describe(screen, next.text)}]` : said }]
     if (screen) content.push({ type: 'image', source: { type: 'base64', media_type: screen.image.mimeType, data: screen.image.data } })
     handed = true
@@ -282,11 +287,11 @@ async function endTurn() {
 
 export let session = null
 export function startClaude() {
+  Object.assign(gear, { model: usage.model, effort: EFFORT })
   session = query({
     prompt: commands(),
     options: {
-      model: MODEL,
-      effort: EFFORT,
+      ...gear,
       systemPrompt: PROMPT,
       cwd: homedir(),
       pathToClaudeCodeExecutable: process.env.CLAUDE_DIVE_CLAUDE_PATH ?? claudePath(),
@@ -344,7 +349,7 @@ export function showReply(reply, inBar = reply) {
   void showAnswer(reply).catch(() => {})
 }
 export async function readReplies() {
-  let answeredBy = MODEL
+  let answeredBy = usage.model
   for await (const message of session) {
     if (message.type === 'system' && message.subtype === 'init' && process.env.CLAUDE_DIVE_DEBUG === '1') {
       say(`  [servers ${message.mcp_servers.map((s) => `${s.name}:${s.status}`)} · tools ${message.tools}]`)
@@ -355,6 +360,14 @@ export async function readReplies() {
       const { input_tokens = 0, cache_read_input_tokens = 0, cache_creation_input_tokens = 0 } = message.message.usage ?? {}
       memory = input_tokens + cache_read_input_tokens + cache_creation_input_tokens
       if (story.now) Object.assign(story.now, { tokens: memory, cached: cache_read_input_tokens })
+      const words = message.message.content.filter(({ type }) => type === 'text').map(({ text }) => text).join(' ').trim()
+      if (dive.midAnswer && words && words !== '…' && !halted()) {
+        dive.midAnswer = false
+        say(`  ${words}`)
+        bar.show(words, 8000)
+        tell({ reply: words })
+        void showAnswer(words, { lift: false }).catch(() => {})
+      }
     }
     if (message.type === 'assistant' && process.env.CLAUDE_DIVE_DEBUG === '1') {
       for (const block of message.message.content) {
@@ -363,10 +376,12 @@ export async function readReplies() {
     }
     if (message.type === 'rate_limit_event') {
       const { status, resetsAt } = message.rate_limit_info ?? {}
+      usage.limits(message.rate_limit_info ?? {})
       // In seconds since 1970, as the plan itself reports it.
       limited = status === 'rejected' ? (resetsAt ?? 0) * 1000 || Date.now() + 600_000 : 0
       continue
     }
+    if (message.type === 'result') usage.add(message.total_cost_usd, { model: answeredBy, used: forgetting || message.result?.trim() !== '…' })
     if (message.type === 'result' && forgetting) {
       // That was the program itself, cleaning up between two commands.
       forgetting = false
@@ -384,6 +399,7 @@ export async function readReplies() {
       // by itself. Its steps are refused, and the next command waits until that turn is over too.
       if (dive.interrupted && passed.size) await pause(20)
       passed.clear()
+      dive.midAnswer = false
       if (dive.ghosts) {
         dive.ghosts = 0
         dive.ghosted = true

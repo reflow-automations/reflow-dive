@@ -4,6 +4,7 @@
 
 import { bar } from './bar.mjs'
 import { big } from './bigjob.mjs'
+import { bypassOn, skips } from './bypass.mjs'
 import { given } from './claude.mjs'
 import { stoppedAt } from './commands.mjs'
 import { t } from './dutch.mjs'
@@ -35,9 +36,11 @@ export const saidAfterQuestion = (saidAt) => saidAt > askedAt + 400
 /** Waits while DeskDive holds an action, then says whether the user let it through. */
 export const NOT_CONFIRMED = 'the user did not confirm it, so it was not done'
 
-export async function confirmed(reviewId, what, where) {
+/** `own`: DeskDive came up with the question by itself, so nobody looked yet whether the bypass is on. */
+export async function confirmed(reviewId, what, where, own = false) {
   review = reviewId
-  dive.lastAsk = { what, at: Date.now() }
+  // Where it was, so a yes that comes later does not count on another page.
+  dive.lastAsk = { what, at: Date.now(), place: own ? null : dive.askPlace }
   askedAt = Date.now()
   asking = what
   dive.confirmFailed = null
@@ -47,13 +50,18 @@ export async function confirmed(reviewId, what, where) {
     const words = risk.inPlainWords(what)
     // What is in the field now, from the field itself. Else what was typed there, as far as known.
     const inField = /^Enter/.test(what) ? (await askAx('content'))?.text : undefined
-    const known = inField ?? (/^Enter/.test(what) && field === typedIn ? dive.typed : '')
+    const command = what.match(/^Commando uitvoeren in .*?: (.+)$/s)?.[1]
+    const known = command ?? inField ?? (/^Enter/.test(what) && field === typedIn ? dive.typed : '')
     tell({ review: { id: reviewId, what, ...words, asked: dive.working, typed: known.length > 2000 ? `${known.slice(0, 1000)}\n(…)\n${known.slice(-1000)}` : known, certain: inField !== undefined, where, seconds: REVIEW_SECONDS } })
   }
   say(t('\n  Waiting for you: click Confirm in the bar, press Return, or say yes.\n', '\n  Wacht op jou: klik op Confirm in de balk, druk op Enter, of zeg ja.\n'))
   say(`  ${what}`)
   bar.show(t(`${what}? Say yes`, `${what}? Zeg ja`), REVIEW_SECONDS * 1000)
   try {
+    if (own && (await skips(what))) {
+      dive.yesBySelf = reviewId
+      await rpc('deskdive/confirm', { review_id: reviewId })
+    }
     for (;;) {
       await pause(120)
       const { info } = await deskdive('session_status')
@@ -79,9 +87,9 @@ export async function confirmed(reviewId, what, where) {
  * Asks the user about something that DeskDive does not do itself. Comes back after his yes, and
  * throws otherwise. True when he gave it with the mouse, so his hand is still on it.
  */
-export async function yesFirst(what, where, still) {
+export async function yesFirst(what, where, still, target) {
   // DeskDive holds a wait of nothing, with the same question, the same bar and the same time.
-  const { info } = await act({ action: { wait: { secs: 0, nanos: 1_000_000 } } }, what, where, still)
+  const { info } = await act({ action: { wait: { secs: 0, nanos: 1_000_000 } } }, what, where, still, target)
   if (info.granted) return false
   if (info.status !== 'reviewing') throw new Error(NOT_CONFIRMED)
   await confirmed(info.review_id, what, where)
@@ -105,8 +113,11 @@ async function sendNow(mine, id) {
   if (!isThere(await keyboardOwner())) {
     await runStep({ open_app: 'Visual Studio Code' })
     await waitForApp('Code')
-    await runStep({ click_name: { name: `Terminal ${dive.draft.number} `, kind: 'item' } })
+    const { info: went } = await runStep({ click_name: { name: `Terminal ${dive.draft.number} `, kind: 'item' } })
+    if (went.status === 'reviewing') await confirmed(went.review_id, went.ask, went.where)
     await pause(200)
+    // Return anywhere else would do something else there.
+    if (!isThere(await keyboardOwner())) throw new Error('de terminal met die tekst kwam niet naar voren')
   }
   const { session } = dive.draft
   dive.sendApproved = true
@@ -155,7 +166,7 @@ export async function approve(text) {
   // The talk went on to something else, so a bare "yes" is about that. "Send it" is still
   // about the text, which is shown again first.
   if (!dive.draft.asked && !isAboutDraft(text)) return false
-  if (!dive.draft.asked || Date.now() - dive.draft.shownAt > YES_LASTS) {
+  if (!bypassOn() && (!dive.draft.asked || Date.now() - dive.draft.shownAt > YES_LASTS)) {
     showDraft()
     return true
   }

@@ -7,13 +7,18 @@ import { grants as grantsNow } from '../src/dutch.mjs'
 import { approves, meansGo } from '../src/words.mjs'
 
 test('a Dutch or English yes is a yes', () => {
-  for (const yes of ['Ja.', 'Ja, doe maar.', 'Doe maar', 'Oké, stuur maar', 'Verstuur het', 'Akkoord', 'Prima', 'Is goed', 'Ga je gang.', 'Ja, verstuur dat bericht maar.', 'Yes', 'Send it', 'Goed', 'Oke dan', 'Zeker', 'Doe het maar'])
+  for (const yes of ['Ja.', 'Ja, doe maar.', 'Doe maar', 'Oké, stuur maar', 'Verstuur het', 'Akkoord', 'Prima', 'Is goed', 'Ga je gang.', 'Ja, verstuur dat bericht maar.', 'Yes', 'Send it', 'Goed', 'Oke dan', 'Zeker', 'Doe het maar', 'Ja, ga maar door.', 'Druk maar oké', 'Ja accepteer maar', 'Ja, ga verder'])
     assert.ok(approves(yes), yes)
 })
 
 test('doubt, a no, a change or a question is never a yes', () => {
-  for (const no of ['Nee', 'Niet doen', 'Ja, maar', 'Ja, maar verander de datum', 'Doe maar niet', 'Stuur het naar Bob', 'Wacht even', 'Is dat goed?', 'Is het goed', 'Nee, stuur dat niet', 'Doe het maar niet', "Don't send it", 'Verstuur het morgen', 'Mag dat wel', 'Wat', 'Doe maar eerst iets anders', 'Wat wil je versturen?', 'Wil je dit versturen?', 'Kan je dat bevestigen?', 'Wat wil je versturen', 'Ja, wat is dit?', 'Nou ja', 'What will you send?', 'Toch niet', 'Niet versturen', 'Oke nee', 'Top!', 'Mooi.', 'Klopt.', 'Goed, en dan nu dit.', 'Best'])
+  for (const no of ['Nee', 'Niet doen', 'Ja, maar', 'Ja, maar verander de datum', 'Doe maar niet', 'Stuur het naar Bob', 'Wacht even', 'Is dat goed?', 'Is het goed', 'Nee, stuur dat niet', 'Doe het maar niet', "Don't send it", 'Verstuur het morgen', 'Mag dat wel', 'Wat', 'Doe maar eerst iets anders', 'Wat wil je versturen?', 'Wil je dit versturen?', 'Kan je dat bevestigen?', 'Wat wil je versturen', 'Ja, wat is dit?', 'Nou ja', 'What will you send?', 'Toch niet', 'Niet versturen', 'Oke nee', 'Top!', 'Mooi.', 'Klopt.', 'Goed, en dan nu dit.', 'Best', 'Ga door naar de volgende pagina', 'Accepteer niet', 'Ja, ga maar naar huis'])
     assert.ok(!approves(no), no)
+})
+
+test('he says himself that OK has to be pressed', () => {
+  for (const [text, name] of [['Klik op OK.', 'OK'], ['Los de puzzel op en druk steeds op oké', 'OK'], ['Klik daar maar op ja', 'Ja']]) assert.ok(dutch.tellsToPress(text, name), text)
+  for (const [text, name] of [['Klik niet op OK', 'OK'], ['Klik op OK', 'Verwijderen'], ['Oké, open Slack', 'OK'], ['Klik op annuleren', 'OK'], ['Klik op ja', 'OK']]) assert.ok(!dutch.tellsToPress(text, name), text)
 })
 
 test('stop and go on, in Dutch', () => {
@@ -101,4 +106,15 @@ test('subtitles can be a command', () => {
 test('permission in his own words, and nothing that looks like it', () => {
   for (const said of ['Ja, omdat ik aan het praten was, kon ik niet toestemming geven, maar je hebt toestemming.', 'Je hebt toestemming', 'Ik geef je toestemming', 'Dat mag gewoon', 'Dat mag je doen']) assert.ok(grantsNow(said), said)
   for (const said of ['Je hebt geen toestemming', 'Dat mag niet', 'Heb je toestemming?', 'Mag dat?', 'Zoek de toestemming van de gemeente', 'Je hebt toestemming niet nodig']) assert.ok(!grantsNow(said), said)
+})
+
+test('starting the program again, or closing it', () => {
+  for (const text of ['Start jezelf opnieuw op.', 'Kan jij jezelf opnieuw opstarten?', 'Herstart Reflow Dive', 'Start Reflow Dive even opnieuw', 'Kun je jezelf herstarten?']) assert.equal(dutch.aboutItself(text), 'again', text)
+  for (const text of ['Sluit jezelf af', 'Kan jij jezelf afsluiten?', 'Sluit Reflow Dive af.']) assert.equal(dutch.aboutItself(text), 'quit', text)
+  for (const text of ['Start Slack opnieuw', 'Sluit het venster', 'Start de video opnieuw', 'Herstart de pc']) assert.equal(dutch.aboutItself(text), null, text)
+})
+
+test('a stop with more words around it, while something runs', () => {
+  for (const text of ['Oké, stop maar met de puzzel. Ik zie al dat het je prima lukt.', 'Stop ermee', 'Nee stop daar maar mee', 'Hou op met tekenen', 'Je mag stoppen met de puzzel']) assert.ok(dutch.stopsJob(text), text)
+  for (const text of ['Stop de muziek', 'Stop met tekenen en open Slack', 'Zet de bus bij de stop', 'Moet ik stoppen met de puzzel?', 'Ga door met de puzzel']) assert.ok(!dutch.stopsJob(text), text)
 })

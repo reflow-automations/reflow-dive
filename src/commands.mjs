@@ -2,9 +2,11 @@
  * Every command comes in here, spoken or typed, at the computer or on the phone.
  */
 
-import { afterNo, approve, asking, isAboutDraft, NOT_CONFIRMED, refuse, review, saidAfterQuestion, showDraft } from './asking.mjs'
-import { bar, setMuted } from './bar.mjs'
+import process from 'node:process'
+import { afterNo, approve, asking, isAboutDraft, NOT_CONFIRMED, refuse, review, saidAfterQuestion, sendDraft, showDraft } from './asking.mjs'
+import { bar, muted, setMuted } from './bar.mjs'
 import { asides, big, onTheSide, passed } from './bigjob.mjs'
+import { bypassOn, sayBypass, setBypass } from './bypass.mjs'
 import { toFraction } from './brief.mjs'
 import { given, handed, session, showReply, turn, wake } from './claude.mjs'
 import * as dutch from './dutch.mjs'
@@ -14,14 +16,16 @@ import { fail, log, say } from './log.mjs'
 import { deskdive, rest, rpc } from './motor.mjs'
 import { opening, startMenu } from './opening.mjs'
 import { lesson } from './own.mjs'
-import { phonePicture } from './phone.mjs'
+import { phoneOff, phonePicture, phoneWord } from './phone.mjs'
 import { quickSteps } from './quick.mjs'
 import { askAx } from './reader.mjs'
 import * as risk from './risk.mjs'
 import { namesNow, observeFront, onScreen, TINY } from './screen.mjs'
 import { canvas, hideAnswer, showAnswer } from './showing.mjs'
-import { BADLY, direct, dive, inbox, news, newsForNow, own, plain, refresh, speech, story, tell } from './state.mjs'
+import { BADLY, direct, dive, inbox, news, newsForNow, own, plain, refresh, speech, story, tell, usage } from './state.mjs'
+import { startAgain } from './startup.mjs'
 import { lifted, runSteps } from './steps.mjs'
+import { aboutUsage } from './usage.mjs'
 import * as win from './windows.mjs'
 import { WINDOWS } from './windows.mjs'
 import { approves, isStop, meansGo } from './words.mjs'
@@ -107,7 +111,15 @@ export async function handle(text, { from = 'pc', mine = dive.stops, saidAt = Da
   say(`${from === 'phone' ? t('phone', 'telefoon') : ''}> ${text}`)
   dive.heard = `"${text}"`
   if (WINDOWS && dutch.onlyPause(text) && !dive.busy && review === null && !dive.draft?.asked && !dive.stoppedJob) text = 'pauzeer de video'
-  if (isStop(text)) {
+  // Less may always, so it goes before all the rest, also when it was heard badly.
+  const bypass = WINDOWS ? dutch.bypassWord(text) : null
+  if (bypass === 'off') {
+    tell({ heard: text })
+    dive.source = dive.busy || review !== null ? dive.source : from
+    if (dive.busy && dutch.stopsToo(text)) await stopAll(saidAt)
+    return sayBypass('off', from)
+  }
+  if (isStop(text) || (dive.busy && dutch.stopsJob(text))) {
     tell({ heard: text })
     return stopAll(saidAt)
   }
@@ -117,7 +129,43 @@ export async function handle(text, { from = 'pc', mine = dive.stops, saidAt = Da
     tell({ heard: text, reply: 'Gestopt, dus niet uitgevoerd.' })
     return say(t('  Stopped, so not done.', '  Gestopt, dus niet uitgevoerd.'))
   }
-  if (review === null && dive.lastAsk && Date.now() - dive.lastAsk.at < 180_000 && dutch.grants(text)) dive.granted = { what: dive.lastAsk.what, until: Date.now() + 60_000 }
+  // Only a whole sentence of his own. An open question stays open: that one still needs its answer.
+  if (bypass) {
+    tell({ heard: text })
+    dive.source = dive.busy || review !== null ? dive.source : from
+    // A video can say it too. The button cannot be pressed by one.
+    if (bypass === 'on' && sure >= BADLY && from === 'pc' && ended > saidAt && (await askAx('playing'))?.playing !== false) {
+      const reply = 'Er speelt geluid op je pc. Zet de bypass aan met de knop in de balk.'
+      say(`  ${reply}`)
+      bar.show('Speelt geluid: gebruik de knop Bypass', 8000)
+      return refresh({ reply })
+    }
+    if (bypass !== 'on' || sure >= BADLY) return sayBypass(bypass, from)
+    say('  Ik hoorde dat niet goed. Zeg het nog eens.')
+    return refresh({ reply: 'Ik hoorde dat niet goed. Zeg het nog eens.' })
+  }
+  const itself = WINDOWS && review === null && sure >= BADLY ? dutch.aboutItself(text) : null
+  if (itself) {
+    // From far away nobody can open it again.
+    if (itself === 'quit' && from === 'phone') return refresh({ heard: text, reply: 'Dan kun je er vanaf je telefoon niet meer bij. Doe dat op je pc.' })
+    await stopAll()
+    const reply = itself === 'quit' ? 'Tot straks. Openen kan met: dive' : 'Ik start opnieuw. Dat duurt ongeveer een minuut.'
+    say(`  ${reply}`)
+    bar.show(reply, 8000)
+    tell({ reply })
+    if (itself === 'quit') return phoneOff().finally(() => process.exit(0))
+    return void setTimeout(() => startAgain(muted), 500)
+  }
+  const phone = WINDOWS && review === null && !dive.draft?.asked && sure >= BADLY ? dutch.phoneWord(text) : null
+  if (phone) {
+    // The code has to be read from the screen of the computer, by somebody who sits there.
+    if (from === 'phone') return refresh({ heard: text, reply: 'Dat doe je op je pc. Zeg daar: koppel mijn telefoon.' })
+    const reply = phone === 'uit' ? 'De telefoon gaat uit.' : 'Ik kijk wat er nog nodig is voor je telefoon.'
+    say(`  ${reply}`)
+    bar.show(reply, 5000)
+    return phoneWord(phone)
+  }
+  if (review === null && dive.lastAsk && Date.now() - dive.lastAsk.at < 180_000 && dutch.grants(text)) dive.granted = { what: dive.lastAsk.what, place: dive.lastAsk.place, until: Date.now() + 60_000 }
   if (dive.busy && review === null && !dutch.waitsForText(dive.working) && dutch.asksProgress(text)) {
     const reply = big()?.where() ?? `Ik ben bezig met "${dive.working}".`
     say(`  ${reply}`)
@@ -164,6 +212,19 @@ export async function handle(text, { from = 'pc', mine = dive.stops, saidAt = Da
     void showAnswer(reply).catch(() => {})
     return refresh({ reply })
   }
+  // What it costs and which model it uses, it knows without asking Claude.
+  const wanted = WINDOWS && !expectsText && sure >= BADLY && review === null && !dive.draft?.asked ? aboutUsage(text) : null
+  if (wanted) {
+    let reply = usage.answer(wanted)
+    if (wanted.model === 'haiku' && bypassOn()) {
+      setBypass(false, 'the model')
+      reply += ' De bypass is uitgegaan, want die kan niet met Haiku.'
+    }
+    say(`  ${reply.replaceAll('\n', ' ')}`)
+    bar.show(reply.split('\n')[0], 8000)
+    void showAnswer(reply).catch(() => {})
+    return refresh({ reply })
+  }
   justTaught = false
   const entry = story.heard(text, from, ended)
   if ((dutch.corrects(text) || (dutch.meansNo(text) && dutch.onlyNo(text))) && review === null && !dive.draft?.asked) {
@@ -205,6 +266,7 @@ export async function handle(text, { from = 'pc', mine = dive.stops, saidAt = Da
         // Still talking: the question comes by itself when the button is let go.
         if (speech.open && press === speech.press && press === dive.workingPress) return refresh()
         dive.source = 'phone'
+        if (bypassOn()) return sendDraft().then(() => refresh({ reply: 'Verstuurd.' }), (error) => refresh({ reply: `Niet verstuurd: ${error.message}` }))
         return showDraft()
       }
     } else if (await approve(text)) return
@@ -212,6 +274,9 @@ export async function handle(text, { from = 'pc', mine = dive.stops, saidAt = Da
     const reply = from === 'phone' ? 'Druk op Ja of Nee op je scherm.' : 'Zeg alleen ja of nee.'
     say(`  ${reply}`)
     return refresh({ reply })
+  } else if (from === 'pc' && dive.source === 'phone' && (review !== null || dive.draft?.asked)) {
+    // Both microphones are on. Talk in the room must not take away a question on his phone.
+    return say('  Er staat een vraag op je telefoon. Die gaat voor.')
   } else if (review !== null && saidAfterQuestion(pressedAt)) {
     // Neither yes nor no, so the user has gone on to something else. Then the question is off.
     const what = asking
@@ -233,6 +298,11 @@ export async function handle(text, { from = 'pc', mine = dive.stops, saidAt = Da
     if (await onTheSide(command)) return
     command.later = dutch.afterwards(text)
     tell({ reply: command.later ? 'Dat doe ik hierna.' : 'Dat neem ik mee.' })
+    bar.show(`${command.later ? 'Hierna' : 'Gehoord'}: ${text}`, 8000)
+  } else if (dive.busy) {
+    // At once, because the step that runs can take a while.
+    tell({ reply: 'Gehoord. Ik kijk er zo naar.' })
+    bar.show(`Gehoord: ${text}`, 8000)
   }
   send(command)
 }
@@ -253,10 +323,9 @@ export async function quickly(command, queued = false) {
     // From far away nobody can unlock it again, so there the button with the warning does it.
     if (only.lock && from === 'phone') refresh({ reply: 'Druk op Vergrendel op deze pagina.' })
     else if (only.lock) void win.lockComputer()
-    else if (from === 'phone' && only.microphone) refresh({ reply: 'De microfoon van de pc zet je aan op de pc zelf.' })
     else {
       setMuted(!only.microphone)
-      refresh({ reply: only.microphone ? 'De microfoon staat aan.' : 'De microfoon van de pc staat uit.' })
+      refresh({ reply: only.microphone ? 'De microfoon van de pc staat aan.' : 'De microfoon van de pc staat uit.' })
     }
     return true
   }

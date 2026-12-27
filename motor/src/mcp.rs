@@ -59,6 +59,9 @@ impl Packet {
             return false;
         }
         let params = &request["params"];
+        if let Some(on) = params["bypass"].as_bool() {
+            crate::overlay::voice::set_bypass(on);
+        }
         crate::overlay::voice::set(
             params["level"].as_f64(),
             params["hearing"].as_bool(),
@@ -155,6 +158,9 @@ async fn next_note(events: &mut Option<broadcast::Receiver<SessionEvent>>) -> Va
         match receiver.recv().await {
             Ok(SessionEvent::Typed(text)) => {
                 return json!({"jsonrpc":"2.0","method":"deskdive/typed","params":{"text":text}});
+            }
+            Ok(SessionEvent::Bypass) => {
+                return json!({"jsonrpc":"2.0","method":"deskdive/bypass","params":{}});
             }
             Ok(SessionEvent::State(SessionState::Terminated)) => {
                 return json!({"jsonrpc":"2.0","method":"deskdive/stopped","params":{}});

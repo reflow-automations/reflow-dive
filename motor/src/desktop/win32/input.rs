@@ -15,7 +15,10 @@ use super::*;
 const MARKER: usize = 0x4444_5645;
 
 pub(crate) fn is_own_input() -> bool {
-    unsafe { GetMessageExtraInfo() as usize == MARKER }
+    // Claude Dive: hands.exe draws and drags for the host, with a mark of its own. Neither of the
+    // two may press a button of the bar: those are for the user only.
+    const HANDS: usize = 0x4841_4E44;
+    matches!(unsafe { GetMessageExtraInfo() } as usize, MARKER | HANDS)
 }
 
 fn send(inputs: &[INPUT]) -> Result<(), DesktopError> {

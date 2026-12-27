@@ -45,7 +45,7 @@ process.on('exit', () => hands?.child?.kill())
 export const letGo = () => void hands?.stop()
 
 /** Does acts on the screen. `ask` goes to the user first, `over` is the window that must be there. */
-export async function byHands(acts, { ask = null, where, still, over, within } = {}) {
+export async function byHands(acts, { ask = null, where, still, over, within, target } = {}) {
   if (!hands?.child) startHands()
   if (!hands) throw new Error('drawing and dragging do not work now. Nothing was done')
   // A held Space presses the button that has the keyboard, or lands in a text.
@@ -55,7 +55,7 @@ export async function byHands(acts, { ask = null, where, still, over, within } =
   }
   return doActs(hands, acts, {
     ready: async () => {
-      const byMouse = ask ? await yesFirst(ask, where, still) : false
+      const byMouse = ask ? await yesFirst(ask, where, still, target) : false
       // This refuses when DeskDive is paused, and from then on it watches the real mouse too.
       await deskdive('desktop_act', { action: { wait: { secs: 0, nanos: 1_000_000 } } })
       return byMouse
@@ -108,6 +108,7 @@ async function drag({ from, to, through = [], button, hold }, bounds) {
   const [what, target] = [await askAx('at', a), await askAx('at', b)]
   if (!through.length && Math.hypot(a.x - b.x, a.y - b.y) < 6) throw new Error('BLOCKED: that is a click and no drag, so use click or click_name. Nothing was dragged')
   blockPress([what, target], 'dragged')
+  if (target?.password) throw new Error('BLOCKED: that is a password field. The user has to fill that in. Nothing was dragged')
   let ask = heldDropNeeds(what, target, { shell: win.shellReason }) ?? risk.dropNeeds(what, target)
   if (!ask && (!what || !target)) ask = 'Slepen: een plek die ik niet kon controleren'
   // A file that is dropped on a program is opened by it.

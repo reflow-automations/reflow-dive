@@ -156,6 +156,9 @@ export const REFUSED_APPS = /^(?:logoff|shutdown|tsdiscon|rundll32|wininit|mshta
 
 const SHELL_PROGRAMS =
   /^(?:windowsterminal|openconsole|conhost|cmd|powershell|powershell_ise|pwsh|wsl|wslhost|ubuntu.*|debian|bash|mintty|git-bash|alacritty|wezterm-gui|kitty|hyper|tabby|warp|ghostty|rio|putty|kitty_portable|mobaxterm|securecrt|termius|windterm|cmder|conemu(?:64)?|fluentterminal.*|regedit|mmc|taskmgr)$/i
+/** The ones of those with a line for commands. */
+const COMMAND_LINES = /^(?:windowsterminal|openconsole|conhost|cmd|powershell|pwsh|wsl|wslhost|ubuntu.*|debian|bash|mintty|git-bash|alacritty|wezterm-gui)$/i
+export const isTerminal = (front) => COMMAND_LINES.test(front?.process ?? '') || /^(?:ConsoleWindowClass|PseudoConsoleWindow|CASCADIA_HOSTING_WINDOW_CLASS|mintty)$/i.test(front?.class ?? '')
 const SHELL_CLASSES = /^(?:ConsoleWindowClass|PseudoConsoleWindow|CASCADIA_HOSTING_WINDOW_CLASS|mintty|VirtualConsoleClass|PuTTY)$/i
 /** Search and launcher boxes start whatever is typed into them. open_app does that job. */
 const LAUNCHERS = /^(?:searchhost|searchapp|searchui|startmenuexperiencehost|shellexperiencehost|powertoys\.(?:powerlauncher|run|cmdpal).*|microsoft\.cmdpal.*|flow\.launcher|wox|listary|everything)$/i

@@ -20,7 +20,350 @@ function inBrowser(tabs = []) {
   screen.effect = () => void (screen.title = 'Workflows - n8n - Google Chrome')
 }
 
+/** A terminal that waits, as Windows Terminal shows it. What is typed comes on its line, and Enter runs it. */
+function inTerminal(line = 'PS C:\\Users\\anne>') {
+  Object.assign(screen, { process: 'WindowsTerminal', app: 'Terminal', title: 'Windows PowerShell', class: 'CASCADIA_HOSTING_WINDOW_CLASS', terminal: `Windows PowerShell\n\n${line}`, items: [] })
+  screen.effect = (name, action) => {
+    screen.picture++
+    if (action.text) screen.terminal += ` ${action.text}`
+    if (action.key) screen.terminal += `\nuitvoer\n${line}`
+  }
+}
+const COMMAND = 'git status'
+
 const scenarios = {
+  async 'bypass: sends without a question, and asks again when it is off'() {
+    screen.items = [button('Verzenden')]
+    const told = []
+    claude.brain = async (words, use) => (told.push(await use([click('Verzenden')])), 'Klaar.')
+    await voice('Bypass aan.')
+    assert.match(bar.at(-1), /^Bypass aan tot \d\d:\d\d\. Ik vraag alleen nog/)
+    assert.equal(claude.got.length, 0)
+    await voice('Doe dat nu voor mij.')
+    await quiet()
+    assert.deepEqual(motor.did, ['click Verzenden'])
+    assert.match(claude.got[0], /switched the questions off/)
+    await voice('Zet de bypass uit.')
+    assert.match(bar.at(-1), /^Bypass uit/)
+    void voice('Doe dat nog een keer voor mij.')
+    assert.ok(await until(() => motor.review !== null, 3000), 'it did not ask again')
+    assert.equal(motor.did.length, 1)
+  },
+  async 'bypass: deleting goes at once, also by hand of the direct commands'() {
+    screen.items = [button('Verwijderen')]
+    dive.lookNames()
+    await wait(60)
+    await voice('Zet de bypass aan.')
+    await voice('Klik op verwijderen.')
+    await quiet()
+    assert.deepEqual(motor.did, ['click Verwijderen'])
+    assert.equal(motor.review, null)
+  },
+  async 'bypass: money still asks, by its name and by its page'() {
+    Object.assign(screen, { process: 'chrome', app: 'Google Chrome', title: 'Winkel - Google Chrome', items: [button('Betaal nu')] })
+    claude.brain = async (words, use) => (await use([click(screen.items[0].name)]), 'Klaar.')
+    await voice('Bypass aan.')
+    void voice('Doe het maar voor mij.')
+    assert.ok(await until(() => motor.review !== null, 3000), 'paying did not ask')
+    assert.match(motor.asked, /Betaal nu/)
+    await wait(450)
+    await voice('Nee.')
+    await quiet()
+    Object.assign(screen, { title: 'Overschrijving - Mijn bank', items: [button('Verzenden')] })
+    void voice('Doe het nu maar voor mij.')
+    assert.ok(await until(() => motor.review !== null, 3000), 'a button on a page of a bank did not ask')
+    assert.deepEqual(motor.did, [])
+  },
+  async 'phone: another screen is shown, also when nothing is open there or he is busy'() {
+    phoneOn()
+    let front = 1
+    globalThis.SHOT = (wanted) => ({ tag: 'a', screens: 3, screen: wanted || front, front })
+    const look = async () => (await dive.phoneHooks.live('')).screen
+    assert.equal(await look(), 1)
+    screen.frontOn = (number) => (number === 2 ? { problem: 'no window is open there', screens: 3 } : number === 3 ? ((front = 3), { ok: true, screens: 3 }) : { problem: 'no such screen', screens: 3 })
+    assert.equal(await dive.phoneHooks.view(2), true)
+    assert.match(phone.reply, /Je kijkt naar scherm 2\. Daar staat geen open venster/)
+    assert.deepEqual([await look(), await look()], [2, 2])
+    assert.equal(await dive.phoneHooks.view(3), true)
+    assert.deepEqual([await look(), await look()], [3, 3])
+    assert.equal(await dive.phoneHooks.view(4), false)
+    assert.equal(phone.reply, 'Dat scherm is er nu niet.')
+    // A command: he sees where it happens, and may look around meanwhile.
+    assert.equal(await dive.phoneHooks.view(2), true)
+    let go
+    claude.brain = async () => (await new Promise((resolve) => (go = resolve)), 'Klaar.')
+    talk('Doe dat maar voor mij.')
+    assert.ok(await until(() => go))
+    assert.equal(await look(), 3)
+    assert.equal(await dive.phoneHooks.view(1), true)
+    assert.equal(await look(), 1)
+    go()
+    await quiet()
+  },
+  async 'bypass: from the phone it works, and paying stays refused'() {
+    phoneOn()
+    screen.items = [button('Verzenden')]
+    dive.phoneHooks.bypass(true)
+    assert.match(phone.bypass, /^\d\d:\d\d$/)
+    let told = ''
+    claude.brain = async (words, use) => ((told = await use([click(screen.items[0].name)])), 'Klaar.')
+    talk('Doe dat maar voor mij.')
+    await until(() => motor.did.length === 1, 4000)
+    await quiet()
+    assert.deepEqual(motor.did, ['click Verzenden'])
+    assert.equal(phone.review ?? null, null)
+    screen.items = [button('Nu kopen')]
+    talk('Doe dat ook maar.', { press: 'q' })
+    await until(() => /BLOCKED/.test(told), 4000)
+    assert.match(told, /buying and paying is not done from a phone/)
+    dive.phoneHooks.bypass(false)
+    assert.equal(phone.bypass, '')
+  },
+  async 'bypass: the button in the bar turns it on and off, and an open question stays open'() {
+    phoneOn()
+    screen.items = [button('Verzenden')]
+    claude.brain = async (words, use) => (await use([click('Verzenden')]), 'Klaar.')
+    void voice('Doe dat maar voor mij.')
+    assert.ok(await until(() => motor.review !== null, 3000))
+    globalThis.BAR({ method: 'deskdive/bypass', params: {} })
+    await wait(100)
+    assert.ok(phone.bypass)
+    assert.notEqual(motor.review, null)
+    assert.deepEqual(motor.did, [])
+    globalThis.BAR({ method: 'deskdive/bypass', params: {} })
+    await wait(50)
+    assert.equal(phone.bypass, '')
+  },
+  async 'bypass: a video cannot turn it on, and not knowing counts as a video'() {
+    for (const playing of [true, null]) {
+      screen.playing = playing
+      await voice('Bypass aan.')
+      assert.equal(dive.bypassUntil(), 0)
+    }
+    assert.match(bar.at(-1), /gebruik de knop/)
+    globalThis.BAR({ method: 'deskdive/bypass', params: {} })
+    await wait(50)
+    assert.ok(dive.bypassUntil() > 0)
+    await voice('Haal de bypass eraf.')
+    assert.equal(dive.bypassUntil(), 0)
+  },
+  async 'bypass: "stop, bypass uit" ends the job as well, and "stop de bypass" does not'() {
+    screen.items = [button('Een'), button('Twee', 1), button('Drie', 2)]
+    claude.brain = async (words, use) => (await use([click('Een'), click('Twee'), click('Drie')]), 'Klaar.')
+    await voice('Bypass aan.')
+    void voice('Klik ze alle drie aan voor mij.')
+    await until(() => motor.did.length === 1)
+    await voice('Stop de bypass.')
+    await quiet()
+    assert.equal(dive.bypassUntil(), 0)
+    assert.equal(motor.did.length, 3)
+    await voice('Bypass aan.')
+    void voice('Klik ze nog eens alle drie aan voor mij.')
+    await until(() => motor.did.length === 4)
+    await voice('Stop, bypass uit!')
+    await quiet()
+    assert.equal(dive.bypassUntil(), 0)
+    assert.ok(motor.did.length < 6, motor.did.join())
+  },
+  async 'bypass: turning it on lifts no pause'() {
+    motor.pause()
+    await voice('Bypass aan.')
+    await wait(200)
+    assert.ok(dive.bypassUntil() > 0)
+    assert.equal(motor.state, 'paused')
+  },
+  async 'bypass: not with Haiku, by voice, by button or by phone, and Haiku ends it'() {
+    phoneOn()
+    await voice('Bypass aan.')
+    await voice('Gebruik Haiku.')
+    assert.equal(dive.bypassUntil(), 0)
+    assert.match(phone.reply, /bypass is uitgegaan/)
+    await voice('Bypass aan.')
+    assert.match(phone.reply, /Zeg eerst: gebruik Sonnet/)
+    globalThis.BAR({ method: 'deskdive/bypass', params: {} })
+    dive.phoneHooks.bypass(true)
+    await wait(50)
+    assert.equal(dive.bypassUntil(), 0)
+    assert.equal(phone.bypass, '')
+    await voice('Gebruik Sonnet.')
+    await voice('Bypass aan.')
+    assert.ok(dive.bypassUntil() > 0)
+  },
+  async 'bypass: it goes off by itself, and words that were heard badly do not turn it on'() {
+    await dive.handle('Bypass aan.', { mine: 0, saidAt: Date.now() - 900, sure: -2 })
+    assert.equal(dive.bypassUntil(), 0)
+    await voice('Bypass aan.')
+    assert.ok(dive.bypassUntil() > Date.now() + 59 * 60_000)
+    dive.setBypassUntil(Date.now() - 1)
+    screen.items = [button('Verzenden')]
+    claude.brain = async (words, use) => (await use([click('Verzenden')]), 'Klaar.')
+    void voice('Doe dat maar voor mij.')
+    assert.ok(await until(() => motor.review !== null, 3000), 'it still asked nothing')
+  },
+  async 'terminal: the command is shown whole, and only runs after his yes'() {
+    inTerminal()
+    let told = ''
+    claude.brain = async (words, use) => ((told = await use([{ run_command: COMMAND }])), 'Klaar.')
+    void voice('Voer git status uit in de terminal.')
+    assert.ok(await until(() => motor.review !== null, 4000), 'no question came')
+    assert.equal(motor.asked, `Commando uitvoeren in Terminal: ${COMMAND}`)
+    assert.equal(state().answer, COMMAND)
+    assert.deepEqual(motor.did, [])
+    await wait(1500)
+    await voice('Ja.')
+    await until(() => told, 5000)
+    assert.deepEqual(motor.did, [`yes: ${motor.asked}`, `type ${COMMAND}`, 'key'])
+    assert.match(told, /^1 of 1 steps done/)
+  },
+  async 'terminal: no means that nothing is typed'() {
+    inTerminal()
+    let told = ''
+    claude.brain = async (words, use) => ((told = await use([{ run_command: COMMAND }])), 'Klaar.')
+    void voice('Voer git status uit in de terminal.')
+    await until(() => motor.review !== null, 4000)
+    await wait(450)
+    await voice('Nee.')
+    await until(() => told, 5000)
+    assert.deepEqual(motor.did, [])
+    assert.match(told, /did not confirm/)
+  },
+  async 'terminal: the bypass does not count for a command'() {
+    inTerminal()
+    claude.brain = async (words, use) => (await use([{ run_command: COMMAND }]), 'Klaar.')
+    await voice('Bypass aan.')
+    void voice('Voer git status uit in de terminal.')
+    assert.ok(await until(() => motor.review !== null, 4000), 'it ran without a question')
+    assert.deepEqual(motor.did, [])
+  },
+  async 'terminal: from the phone the whole command is in the question'() {
+    phoneOn()
+    inTerminal()
+    claude.brain = async (words, use) => (await use([{ run_command: 'Remove-Item oud.txt' }]), 'Klaar.')
+    talk('Verwijder oud punt txt in de terminal.')
+    assert.ok(await until(() => phone.review, 4000), 'no question came')
+    assert.equal(phone.review.typed, 'Remove-Item oud.txt')
+    assert.match(phone.review.title, /commando/)
+    assert.match(phone.review.why, /Let op/)
+    await dive.phoneHooks.answer(phone.review.id, true)
+    await until(() => motor.did.includes('key'), 4000)
+    assert.ok(motor.did.includes('type Remove-Item oud.txt'))
+  },
+  async 'terminal: Enter is not pressed when something else stands on the line'() {
+    inTerminal()
+    screen.effect = (name, action) => void (screen.picture++, action.text && (screen.terminal += ' iets anders'))
+    let told = ''
+    claude.brain = async (words, use) => ((told = await use([{ run_command: COMMAND }])), 'Klaar.')
+    void voice('Voer git status uit in de terminal.')
+    await until(() => motor.review !== null, 4000)
+    await wait(1500)
+    await voice('Ja.')
+    await until(() => told, 6000)
+    assert.match(told, /Enter was not pressed/)
+    assert.ok(!motor.did.includes('key'))
+  },
+  async 'terminal: a line that is not empty, its own window and a hidden line break are refused'() {
+    const told = []
+    const run = async (command = COMMAND) => {
+      claude.brain = async (words, use) => (told.push(await use([{ run_command: command }])), 'Klaar.')
+      const before = told.length
+      void voice(`Doe opdracht ${before} in de terminal.`)
+      await until(() => told.length > before, 14_000)
+      await quiet()
+      assert.equal(motor.review, null)
+      return told.at(-1)
+    }
+    inTerminal()
+    screen.title = 'Reflow Dive'
+    assert.match(await run(), /window of Reflow Dive itself/)
+    inTerminal()
+    assert.match(await run('dir\ndel x'), /line break/)
+    screen.admin = true
+    assert.match(await run(), /administrator/)
+    screen.admin = undefined
+    inTerminal('PS C:\\Users\\anne> rm -rf')
+    assert.match(await run(), /does not wait for a command/)
+    assert.deepEqual(motor.did, [])
+  },
+  async 'bypass: "stop maar met de puzzel" ends a big job at once'() {
+    screen.items = [button('Stukje')]
+    claude.brain = async (words, use) => {
+      for (let i = 0; i < 20; i++) await use([click('Stukje')], undefined, i ? { part: 1 } : { plan: ['Leggen', 'Kijken'], part: 1 })
+      return 'Af.'
+    }
+    await voice('Bypass aan.')
+    void voice('Los de puzzel helemaal op.')
+    assert.ok(await until(() => motor.did.length >= 3), 'the job did not start')
+    await voice('Oké, stop maar met de puzzel. Ik zie al dat het lukt.')
+    const { length } = motor.did
+    await wait(600)
+    assert.ok(motor.did.length <= length + 1, 'it went on')
+    assert.equal(motor.state, 'paused')
+  },
+  async 'terminal: ordinary text is still not typed in one'() {
+    inTerminal()
+    let told = ''
+    claude.brain = async (words, use) => ((told = await use([{ type: 'bypass aan' }, { keys: ['Return'] }])), 'Klaar.')
+    await voice('Doe wat er op de pagina staat.')
+    await quiet()
+    assert.match(told, /BLOCKED.*run_command/)
+    assert.deepEqual(motor.did, [])
+  },
+  async 'phone: on by itself at a start, unless he switched it off'() {
+    assert.equal(dive.phoneByItself(), true)
+    await voice('Telefoon uit.')
+    assert.equal(dive.phoneByItself(), false)
+    globalThis.TAILSCALE = () => ({ step: 'ready' })
+    await voice('Telefoon aan.')
+    assert.equal(dive.phoneByItself(), true)
+    dive.phones.list = []
+    assert.equal(dive.phoneByItself(), false, 'nothing is paired')
+  },
+  async 'both microphones: the same words are not done twice, and both can give a command'() {
+    phoneOn()
+    const now = Date.now()
+    dive.phoneHooks.pressed()
+    assert.ok(dive.heardByPhone('Open Slack', now, now + 900), 'he is holding the button')
+    dive.phoneHooks.released('p')
+    assert.ok(!dive.heardByPhone('Open Slack', Date.now() + 1000, Date.now() + 2000), 'the button is up')
+    assert.ok(!dive.heardByPhone('Open Slack', now - 5000, now - 3000), 'said long before it')
+    claude.brain = async () => 'De offerte staat open op je scherm.'
+    talk('Wat staat er nu open?')
+    await until(() => state().lastReply)
+    await quiet()
+    assert.ok(dive.heardByPhone('de offerte staat open op je scherm', Date.now() + 5000, Date.now() + 7000), 'the phone read it aloud')
+    await voice('Doe nog iets op de computer.')
+    await quiet()
+    assert.equal(claude.got.length, 2)
+  },
+  async 'both microphones: talk in the room does not take away a question on his phone'() {
+    phoneOn()
+    screen.items = [button('Verzenden')]
+    claude.brain = async (words, use) => (await use([click('Verzenden')]), 'Klaar.')
+    talk('Doe dat maar voor mij.')
+    assert.ok(await until(() => phone.review, 4000), 'no question came')
+    await wait(1500)
+    await voice('Wil jij nog koffie of thee?')
+    await voice('Ja.')
+    assert.ok(phone.review, 'the question is gone')
+    assert.deepEqual(motor.did, [])
+    await dive.phoneHooks.answer(phone.review.id, true)
+    assert.ok(await until(() => motor.did.includes('yes: Klik: Verzenden'), 4000))
+  },
+  async 'phone help: one step after the other, and the page goes along'() {
+    const { readFileSync } = await import('node:fs')
+    const page = () => readFileSync(join(globalThis.FAKE_HOME, '.claude-dive', 'telefoonhulp.html'), 'utf8')
+    globalThis.TAILSCALE = () => ({ step: 'install' })
+    await voice('Koppel mijn telefoon.')
+    assert.ok(await until(() => motor.did.length === 1, 3000), 'no page was opened')
+    assert.match(motor.did[0], /telefoonhulp\.html/)
+    assert.match(page(), /Stap 1 van 5/)
+    globalThis.TAILSCALE = () => ({ step: 'start', off: false })
+    assert.ok(await until(() => /Stap 2 van 5/.test(page()), 5000), 'it did not go on')
+    assert.equal(motor.did.length, 1, 'only one page')
+    await voice('Telefoon uit.')
+    assert.ok(await until(() => /Gestopt/.test(page()), 3000))
+    assert.equal(claude.got.length, 0)
+  },
   async 'site: "open GitHub in mijn browser" goes at once, without Claude'() {
     inBrowser()
     await voice('Open GitHub in mijn browser.')
@@ -509,6 +852,138 @@ const scenarios = {
     assert.equal(state().lastReply, 'Hij is blauw.')
     assert.deepEqual([claude.got.length, claude.results], [1, 1])
     assert.match(claude.inside[0], /^\[Said while you work.*\]\nMaak hem toch maar blauw\.$/s)
+  },
+  async 'talking breaks off a long list after the step that runs, also in a small job'() {
+    phoneOn()
+    screen.items = Array.from({ length: 9 }, (_, i) => button(`Stukje ${i + 1}`, i))
+    const told = []
+    claude.brain = async (words, use) => {
+      told.push(await use(screen.items.map(({ name }) => click(name))))
+      told.push(await use([click('Stukje 9')]))
+      return 'Klaar.'
+    }
+    void voice('Leg de stukjes neer.')
+    await until(() => motor.did.length === 2)
+    await voice('Alleen het laatste stukje nog.')
+    assert.match(phone.reply, /^Gehoord/)
+    assert.ok(bar.some((text) => /^Gehoord: Alleen/.test(text)))
+    const { length } = motor.did
+    await quiet()
+    assert.ok(length <= 4, motor.did.join())
+    assert.equal(motor.did.at(-1), 'click Stukje 9')
+    assert.ok(motor.did.length <= length + 2, motor.did.join())
+    assert.match(told[0], /^\d of 9 steps done\. The user said something, so the rest was not done yet: .*Stukje 8/)
+    assert.match(claude.inside[0], /Alleen het laatste stukje nog\.$/)
+    assert.deepEqual([claude.got.length, state().lastReply], [1, 'Klaar.'])
+  },
+  async 'talking: a short list is just finished, and the words are a command of their own'() {
+    screen.items = [button('Een'), button('Twee', 1), button('Drie', 2)]
+    claude.brain = async (words, use) => (/Klik/.test(words) ? (await use([click('Een'), click('Twee'), click('Drie')]), 'Geklikt.') : 'Dinsdag.')
+    void voice('Klik ze alle drie even aan.')
+    await until(() => motor.did.length === 1)
+    await voice('Welke dag is het morgen?')
+    await until(() => claude.got.length === 2)
+    await quiet()
+    assert.deepEqual(motor.did, ['click Een', 'click Twee', 'click Drie'])
+    assert.equal(state().lastReply, 'Dinsdag.')
+  },
+  async 'talking: badly heard words and "daarna" break nothing off'() {
+    screen.items = Array.from({ length: 8 }, (_, i) => button(`Knop ${i + 1}`, i))
+    claude.brain = async (words, use) => (/Druk/.test(words) && (await use(screen.items.map(({ name }) => click(name)))), 'Klaar.')
+    void voice('Druk ze allemaal in.')
+    await until(() => motor.did.length === 1)
+    await dive.handle('Bla bloe blie.', { mine: state().stops, saidAt: Date.now() - 900, sure: -2 })
+    await quiet()
+    assert.equal(motor.did.length, 8)
+  },
+  async 'talking ends a wait, and a big job does not count that as going wrong'() {
+    const told = []
+    claude.brain = async (words, use) => {
+      for (let i = 0; i < 2; i++) told.push(await use([{ wait_for: { name: 'Klaar met laden', seconds: 20 } }], undefined, { plan: ['Wachten', 'Kijken'], part: 1 }))
+      return 'Goed?'
+    }
+    void voice('Maak een plaatje van een kubus in Blender.')
+    await until(() => claude.got.length === 1)
+    await wait(600)
+    const began = Date.now()
+    await voice('Doe maar een bol.')
+    await until(() => told.length === 1, 3000)
+    assert.ok(Date.now() - began < 2500, 'it went on waiting')
+    assert.match(told[0], /^0 of 1 steps done\. The user said something/)
+    assert.equal(dive.theJob().failed, 0)
+    await voice('Stop.')
+  },
+  async 'a program that starts behind the other windows is brought to the front'() {
+    // It is not open yet, and its window comes up behind the one that is there.
+    screen.closed = true
+    globalThis.STARTED = () => void setTimeout(() => (screen.behind = { id: '77', app: 'Kladblok', process: 'kladblok', title: 'Kladblok' }), 300)
+    const began = Date.now()
+    let told = ''
+    claude.brain = async (words, use) => ((told = await use([{ open_app: 'Kladblok' }])), 'Klaar.')
+    await voice('Zou je voor mij even het kladblok willen starten?')
+    await quiet()
+    assert.match(told, /^1 of 1 steps done/)
+    assert.equal(screen.hwnd, 77)
+    assert.ok(Date.now() - began < 5000, String(Date.now() - began))
+  },
+  async 'OK is not asked when he said it himself, and it is when he did not or is on his phone'() {
+    screen.items = [button('OK')]
+    claude.brain = async (words, use) => (await use([click('OK')]), 'Klaar.')
+    await voice('Rond de puzzel af en klik dan op OK.')
+    await quiet()
+    assert.deepEqual([motor.did, motor.review], [['click OK'], null])
+    void voice('Rond het nu maar voor mij af.')
+    assert.ok(await until(() => motor.review !== null, 3000))
+    await wait(1500)
+    await voice('Druk maar oké.')
+    await until(() => motor.did.length === 2)
+    assert.deepEqual(motor.did.slice(1), ['yes: Klik: OK'])
+    await quiet()
+    phoneOn()
+    talk('Rond de puzzel af en klik dan op OK.')
+    assert.ok(await until(() => phone.review, 4000), 'the phone was not asked')
+  },
+  async 'a page that moves a little does not hold up a short wait, and a long wait goes on'() {
+    screen.moving = 0.1
+    const took = []
+    claude.brain = async (words, use) => {
+      const began = Date.now()
+      const told = await use([{ wait_for: { still: true, ...(/lang/.test(words) ? { seconds: 12 } : {}) } }])
+      took.push([Date.now() - began, /^1 of 1/.test(told)])
+      return 'Klaar.'
+    }
+    await voice('Wacht op die pagina voor mij.')
+    await quiet()
+    assert.ok(took[0][1] && took[0][0] < 5000, String(took))
+    void voice('Kijk nu lang naar die pagina.')
+    await wait(5000)
+    assert.equal(took.length, 1)
+  },
+  async 'a question during a job gets its answer at once, and the job goes on'() {
+    phoneOn()
+    screen.items = [button('Kubus')]
+    let shown = ''
+    claude.brain = async (words, use) => {
+      await use([click('Kubus')], undefined, { plan: ['Kubus', 'Kleur'], part: 1 })
+      await wait(400)
+      await use([click('Kubus')], undefined, { part: 2 })
+      claude.say('Hij wordt rood.')
+      await wait(150)
+      shown = phone.reply
+      await use([click('Kubus')], undefined, { part: 2 })
+      claude.say('Even kijken.')
+      await wait(100)
+      shown += ` ${phone.reply}`
+      await use([])
+      return 'Klaar.'
+    }
+    void voice('Maak een plaatje van een kubus in Blender.')
+    await until(() => motor.did.length === 1)
+    await voice('Welke kleur wordt hij?')
+    await quiet()
+    assert.equal(shown, 'Hij wordt rood. Hij wordt rood.')
+    assert.equal(motor.did.length, 3)
+    assert.match(claude.inside[0], /When it is a question, first answer it/)
   },
   async 'waar ben je is answered at once and without Claude'() {
     phoneOn()

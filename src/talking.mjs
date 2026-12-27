@@ -21,6 +21,14 @@ export async function restOfSpeech() {
   return inbox.filter(({ press }) => press && press === dive.workingPress).map(({ text }) => text).join(' ')
 }
 
+/**
+ * Whether something that he said waits for the job that runs. Not what is for after it, what was heard
+ * badly, or a press of the talk button that still goes on.
+ */
+export const wordsWait = () => inbox.some((piece) => piece.stops === dive.stops && !piece.whole && !piece.later && !piece.badly && !(speech.open && piece.press && piece.press === speech.press))
+/** Not a failure either: he said something, and that goes before the rest of the steps. */
+export class Spoken extends Error {}
+
 /** Not a failure: the user went on talking, and that belongs to the same command. */
 export class TalkedOn extends Error {
   /** `done` when the step itself was done, and only the question about it waits. */

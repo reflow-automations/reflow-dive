@@ -12,6 +12,8 @@ use crate::ui_copy::*;
 
 // Claude Dive: the colours of Reflow. Dark letters on the orange, or they cannot be read.
 const INK: Color = Color::rgb(244, 244, 245);
+/// On the orange of the brand.
+const DARK_TEXT: Color = Color::rgb(2, 6, 23);
 const MUTED: Color = Color::rgb(161, 161, 170);
 const ACCENT: Color = Color::rgb(247, 149, 29);
 const ON_ACCENT: Color = Color::rgb(2, 6, 23);
@@ -33,6 +35,8 @@ pub(super) struct Renderer {
     cache: SwashCache,
     /// Claude Dive: the host's own words in place of "Ready".
     pub(super) caption: String,
+    /// Claude Dive: the host asks nothing now.
+    pub(super) bypass: bool,
 }
 
 fn paint(color: Color) -> Paint<'static> {
@@ -125,6 +129,7 @@ impl Renderer {
             fonts: FontSystem::new(),
             cache: SwashCache::new(),
             caption: String::new(),
+            bypass: false,
         }
     }
 
@@ -306,6 +311,8 @@ impl Renderer {
                     if *plate {
                         if let Some(bg) = rounded(place, 10.0) {
                             fill(&mut canvas, &bg, DARK);
+                            // On a dark page a dark plate is hard to see.
+                            stroke(&mut canvas, &bg, ACCENT, 3.);
                         }
                     } else {
                         // Without a plate a dark edge around the letters does the same.
@@ -352,7 +359,9 @@ impl Renderer {
         };
         if let Some(bg) = rounded(inset(b, px(1.), px(1.)), 23.0 * s) {
             fill(&mut p, &bg, DARK);
-            stroke(&mut p, &bg, RIM, 1.25 * s);
+            // Claude Dive: an orange edge, in every state, while nothing is asked.
+            let (rim, width) = if self.bypass { (ACCENT, 2.5) } else { (RIM, 1.25) };
+            stroke(&mut p, &bg, rim, width * s);
         }
         let orb = match state {
             PillState::Running => Color::rgb(34, 197, 94),
@@ -375,8 +384,22 @@ impl Renderer {
         self.status(&mut p, layout, state, phase, orb);
         self.editor(&mut p, layout, command, *state == PillState::Editing);
         self.buttons(&mut p, layout);
-        sizers(&mut p, layout);
+        sizers(&mut p, layout, self.bypass);
+        self.bypass_label(&mut p, layout);
         Ok(p)
+    }
+
+    /// Claude Dive: the word on the bypass button.
+    fn bypass_label(&mut self, p: &mut Pixmap, layout: &PillLayout) {
+        let button = layout
+            .sizers
+            .iter()
+            .flatten()
+            .find(|(_, sizer)| *sizer == super::bar::Sizer::Bypass);
+        let Some((rect, _)) = button else { return };
+        let color = if self.bypass { DARK_TEXT } else { MUTED };
+        let style = (13. * layout.scale, Weight::BOLD, Align::Center);
+        self.text(p, *rect, "Bypass", color, style, false);
     }
 
     /// Claude Dive: the sound waves, and a dot that lights up while someone talks.
@@ -547,11 +570,15 @@ impl Renderer {
 }
 
 /// Claude Dive: the size buttons, a minus to shrink and a plus to grow.
-fn sizers(p: &mut Pixmap, layout: &PillLayout) {
+fn sizers(p: &mut Pixmap, layout: &PillLayout, bypass: bool) {
     let s = layout.scale;
     for (rect, sizer) in layout.sizers.iter().flatten() {
         if let Some(bg) = rounded(*rect, 10.0 * s) {
-            fill(p, &bg, Color::rgb(39, 42, 48));
+            let on = bypass && *sizer == super::bar::Sizer::Bypass;
+            fill(p, &bg, if on { ACCENT } else { Color::rgb(39, 42, 48) });
+        }
+        if *sizer == super::bar::Sizer::Bypass {
+            continue;
         }
         let (cx, cy) = (
             rect.x as f32 + rect.width as f32 / 2.,

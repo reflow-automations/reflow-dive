@@ -11,7 +11,9 @@ import { turn } from './claude.mjs'
 import { say } from './log.mjs'
 import { OwnNames } from './own.mjs'
 import { askAx } from './reader.mjs'
+import { MODEL } from './settings.mjs'
 import { Story } from './story.mjs'
+import { Usage } from './usage.mjs'
 import { WINDOWS } from './windows.mjs'
 
 export const dive = {
@@ -79,6 +81,12 @@ export const dive = {
   /** The last question that got no yes, and the one he gave permission for afterwards, in words. */
   lastAsk: null,
   granted: null,
+  /** The window that the open question is about. */
+  askPlace: null,
+  /** The name of this computer for the phone, while its page is on. Nothing here may open that page. */
+  ownHost: '',
+  /** Until when nothing is asked, apart from money and commands. See bypass.mjs. */
+  bypassUntil: 0,
   /** A list of steps that just changed nothing, as text. The same list again changes nothing either. */
   inVain: '',
   /** Where the mouse was when he began to talk, as a promise, and where the last job had left it. */
@@ -96,6 +104,8 @@ export const dive = {
   kept: false,
   /** A job was stopped that "ga door" can still pick up. */
   stoppedJob: false,
+  /** He asked something during a job, so the next words of Claude are the answer to that. */
+  midAnswer: false,
   /** A question, or something that went wrong, that nobody saw because more was waiting. */
   missed: null,
   /** A turn that Claude Code still starts after a stop, and that such a turn has begun. */
@@ -107,6 +117,9 @@ export const dive = {
 
 /** How long each command took, and the last few of them. Words only go to disk when he says it went wrong. */
 export const story = new Story({ times: join(homedir(), '.claude-dive/tijden.jsonl'), wrong: join(homedir(), '.claude-dive/fout.jsonl') })
+
+/** What it costs, and which model he chose. */
+export const usage = new Usage({ file: join(homedir(), '.claude-dive/verbruik.jsonl'), choice: join(homedir(), '.claude-dive/model.txt'), usual: MODEL })
 
 /** The names and sites the user wrote down himself, or taught with "onthoud dat". */
 export const own = new OwnNames(join(homedir(), '.claude-dive/namen.txt'), (line) => say(`  ${line}`))
@@ -133,7 +146,19 @@ export const direct = []
  * be talking while the first words are carried out already. `writing` counts the pieces that
  * are being written out. `workingPress` is the press that the running command came from.
  */
-export const speech = { press: '', open: false, writing: 0, at: 0, lost: false }
+export const speech = { press: '', open: false, writing: 0, at: 0, lost: false, from: 0, until: 0 }
+
+/**
+ * Whether the microphone of the computer heard this while he talked into his phone next to it, or heard
+ * the phone read an answer aloud. It would be done twice, or be a command of the program to itself.
+ */
+export function heardByPhone(text, begun, ended) {
+  // A press that never ended, on a line that was lost, must not keep the computer deaf.
+  const until = Math.min(speech.until, speech.from + 180_000)
+  if (speech.from && begun < until + 400 && ended > speech.from - 400) return true
+  const bare = (words) => words.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+  return Boolean(dive.remote) && dive.source === 'phone' && bare(text).length > 8 && bare(dive.lastReply).includes(bare(text))
+}
 
 /** Commands for Claude that it has not started on. */
 export const inbox = []

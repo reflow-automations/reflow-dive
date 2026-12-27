@@ -23,10 +23,10 @@ import { lookUpNames } from './screen.mjs'
 import { startMotor } from './motor.mjs'
 import { startHands } from './handwork.mjs'
 import { readStartMenu } from './opening.mjs'
-import { phoneHooks } from './phone.mjs'
+import { phoneByItself, phoneHooks, phones } from './phone.mjs'
 import { startReader } from './reader.mjs'
 import { canvas } from './showing.mjs'
-import { dive, inbox, news, speech, story } from './state.mjs'
+import { dive, heardByPhone, inbox, news, speech, story } from './state.mjs'
 import { listOf } from './steps.mjs'
 
 await startMotor()
@@ -36,9 +36,12 @@ claude.startClaude()
 await readStartMenu()
 void claude.readReplies()
 
-export { bar, canvas, inbox, news, phoneHooks, speech, story }
+export { bar, canvas, heardByPhone, inbox, news, phoneByItself, phoneHooks, phones, speech, story }
 export const { handle, stopAll } = commands
 export const setRemote = (it) => (dive.remote = it)
+export const bypassUntil = () => dive.bypassUntil
+export const setBypassUntil = (at) => (dive.bypassUntil = at)
+export const setOwnHost = (host) => (dive.ownHost = host)
 export const lookNames = lookUpNames
 export const theJob = () => dive.job
 export const setRest = (ms) => (dive.bigEnded = claude.setIdle(Date.now() - ms))

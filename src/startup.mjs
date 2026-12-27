@@ -84,6 +84,17 @@ export async function keepGoing() {
   }
 }
 
+/**
+ * "Start jezelf opnieuw". The one that watches over it starts it again. Opened by hand there is no such
+ * one, so then a new window opens, and that takes over from this one.
+ */
+export function startAgain(muted) {
+  if (process.argv.includes('--bewaakt')) return process.exit(75)
+  const file = fileURLToPath(new URL('./listen.mjs', import.meta.url))
+  const line = `/d /s /c "start "Reflow Dive" "${process.execPath}" "${file}" --opnieuw${muted ? ' --stil' : ''}"`
+  spawn(process.env.ComSpec ?? 'cmd.exe', [line], { detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true }).unref()
+}
+
 /** The phone has to be on, also because it was on before. */
 export let phoneWanted = false
 export async function takeOver() {

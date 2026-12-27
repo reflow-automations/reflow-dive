@@ -95,11 +95,18 @@ export async function keyboardOwner() {
   return { session: title.replace(/^[^\p{L}\p{N}]+/u, ''), number, waiting: !['idle', 'busy', 'shell'].includes(sessions[0].status) }
 }
 
-/** Whether the terminal with the keyboard is showing this text, however it is wrapped. */
-export async function terminalShows(text) {
+/**
+ * Whether the terminal with the keyboard is showing this text, however it is wrapped. `whole`: all of
+ * it, letter for letter, and not only its end.
+ */
+export async function terminalShows(text, whole = false) {
   const squash = (value) => value.replace(/[\s│|]+/g, '')
-  const shown = squash((await askAx('terminal'))?.text ?? '')
+  const all = (await askAx('terminal'))?.text ?? ''
+  const shown = squash(all)
   // Claude Code folds a long paste into a marker.
   const folds = text.length > 500 || text.split('\n').length > 2
-  return shown.includes(squash(text).slice(-40)) || (folds && /\[Pastedtext#\d+/.test(shown))
+  // Lines and signs around it can be drawn by the terminal, letters and digits not.
+  const letters = (value) => value.replace(/[^\p{L}\p{N}]+/gu, '')
+  const there = whole && letters(text) ? letters(all).includes(letters(text)) : shown.includes(squash(text).slice(-40))
+  return there || (folds && /\[Pastedtext#\d+/.test(shown))
 }

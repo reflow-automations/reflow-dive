@@ -172,6 +172,8 @@ pub enum SessionEvent {
     Error(String),
     /// Typed into the bar, for a host that answers commands itself.
     Typed(String),
+    /// The user pressed the bypass button in the bar. What it means is up to the host.
+    Bypass,
 }
 
 /// Set to 1 by a host that talks to the user itself. It shows reviews and passes on the

@@ -356,6 +356,9 @@ impl Owner {
             OverlayEvent::CancelClicked(id) => {
                 let _ = self.cancel_review(id).await;
             }
+            OverlayEvent::BypassClicked => {
+                let _ = self.events.send(SessionEvent::Bypass);
+            }
             OverlayEvent::SubmitCommand(text) => {
                 if self.status.state == Editing {
                     if super::host_speaks_for_user() {

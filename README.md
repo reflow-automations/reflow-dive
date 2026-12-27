@@ -65,7 +65,8 @@ no hash of ours, and Claude Code does update itself.
 
 1. Run `claude` once and sign in.
 2. Open a new window and run `dive`.
-3. Talk. **"Stop"** stops it. So does touching the mouse. Ctrl+Alt+M turns the microphone on or off.
+3. Talk. **"Stop"** stops it. Say something else, and it leaves the steps that are left and listens to that first. Touching the mouse pauses it. Ctrl+Alt+M turns the microphone on or off, and "start
+   jezelf opnieuw" starts it afresh.
 
 A video card from NVIDIA makes the listening much better: run `videokaart.ps1`. To start with Windows,
 run `autostart.ps1`, and `autostart.ps1 -Uit` to undo that.
@@ -82,7 +83,13 @@ run `autostart.ps1`, and `autostart.ps1 -Uit` to undo that.
 
 - It asks for your yes before it sends, deletes for good, buys or starts an unknown program. What you can take
   back, such as erasing in a drawing or Enter in a sheet, it just does.
-- It does not type in terminals, the Start menu, the Run box or password fields.
+- It does not type in the Start menu, the Run box or password fields.
+- **Commands.** Ask for one in PowerShell or Windows Terminal, and it shows you the whole line first. Only after your
+  yes it runs exactly that line. It asks this every time.
+- **Bypass.** Say "bypass aan", or press Bypass in the bar or on your phone, and it stops asking before it sends or
+  deletes. The bar gets an orange edge, and after an hour it goes off by itself. Paying is still asked, and so is a command or starting a program.
+  Only you can switch it on: not with Haiku, and by voice not while a video or music plays. A page or mail that misleads Claude can do more harm while it is on, so switch it
+  off when you are done.
 - Touching the mouse or keyboard pauses it.
 
 **This is a safety net, not a wall.** A button without a name can slip through, and a page or a mail can
@@ -101,8 +108,50 @@ nooit tonen = 1Password
 
 ## From your phone
 
-It works over your own [Tailscale](https://tailscale.com) network, never on the open internet. Type
-`telefoon aan` in the window of Reflow Dive, open the address on your phone, and fill in the code.
+It works over your own [Tailscale](https://tailscale.com) network, never on the open internet. Say or type
+`telefoon aan` at the PC. A page opens that shows what is still missing, one step at a time.
+
+### Op je telefoon, stap voor stap
+
+Je hebt het gratis programma **Tailscale** nodig, op je pc en op je telefoon. Dat maakt een eigen lijntje tussen die
+twee. Niemand anders kan erbij. Je hoeft dit maar één keer te doen, en het duurt ongeveer tien minuten.
+
+Zeg of typ op je pc: **telefoon aan**. Er opent een pagina die je helpt. Hij kijkt zelf wat al klaar is, en gaat
+vanzelf naar de volgende stap.
+
+**1. Zet Tailscale op je pc.** Download het op [tailscale.com/download](https://tailscale.com/download/windows) en installeer het.
+
+<img src="assets/telefoon/stap-1.png" width="620" alt="Stap 1: Tailscale op je pc zetten">
+
+**2. Log in.** Klik rechtsonder naast de klok op het icoon met de puntjes, en dan op Log in. Kies Google, Microsoft of
+Apple. Onthoud welke.
+
+<img src="assets/telefoon/stap-2.png" width="620" alt="Stap 2: inloggen bij Tailscale op je pc">
+
+**3. Zet Tailscale op je telefoon.** Scan de QR-code op je scherm, installeer de app en log in met **hetzelfde account**.
+Vraagt je telefoon of er een VPN mag komen? Zeg ja. Dat is het lijntje naar je pc.
+
+<img src="assets/telefoon/stap-3.png" width="620" alt="Stap 3: Tailscale op je telefoon zetten">
+
+**4. Geef één keer toestemming.** Klik op de knop, en op de site van Tailscale op Enable.
+
+<img src="assets/telefoon/stap-4.png" width="620" alt="Stap 4: toestemming geven bij Tailscale">
+
+**5. Open de pagina op je telefoon.** Scan de tweede QR-code, vul de code van je scherm in en kies een pincode.
+
+<img src="assets/telefoon/stap-5.png" width="620" alt="Stap 5: de pagina openen en de code invullen">
+
+Klaar. Houd de oranje knop vast en praat. Vanaf nu gaat de telefoon vanzelf aan als Reflow Dive start.
+De microfoon van je pc blijft ook aan. Zijn er anderen in de kamer? Zeg dan **microfoon uit**. Zet de pagina op je beginscherm, dan werkt hij als een app.
+
+<img src="assets/telefoon/telefoon.png" width="300" alt="Reflow Dive op een telefoon">
+
+| Werkt het niet? | Doe dit |
+| --- | --- |
+| De pagina opent niet | Kijk of de schakelaar in de app Tailscale aan staat, op je telefoon |
+| Je pc reageert niet | Je pc moet aan staan, en Reflow Dive moet draaien |
+| Nog een telefoon erbij, of een nieuwe | Zeg op je pc: **koppel mijn telefoon** |
+| Telefoon kwijt | Typ op je pc in het venster van Reflow Dive: `telefoon weg` |
 
 ## Tests
 

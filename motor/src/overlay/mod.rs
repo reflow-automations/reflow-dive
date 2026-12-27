@@ -262,6 +262,8 @@ pub enum OverlayEvent {
     CancelEdit,
     SubmitCommand(String),
     ResumeClicked,
+    /// Claude Dive: the bypass button of the bar, pressed by the user himself.
+    BypassClicked,
 }
 
 #[derive(Debug, Error)]

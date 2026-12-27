@@ -775,6 +775,7 @@ impl<S: Surfaces> Hud<S> {
             };
             if let Some(bar) = &self.bar {
                 self.renderer.caption.clone_from(&bar.voice.caption);
+                self.renderer.bypass = bar.voice.bypass == Some(true);
             }
             let mut pill = self
                 .renderer
@@ -984,7 +985,17 @@ impl<S: Surfaces> Hud<S> {
                     moved,
                     clicks,
                 } => {
-                    if self.hidden == 0
+                    let pressed = match (&self.bar, &self.layout) {
+                        (Some(_), Some(layout)) if self.hidden == 0 => {
+                            super::bar::Bar::pressed_bypass(layout, local, moved, clicks)
+                        }
+                        _ => None,
+                    };
+                    if let Some(first) = pressed {
+                        if first {
+                            self.emit(OverlayEvent::BypassClicked)?;
+                        }
+                    } else if self.hidden == 0
                         && let (Some(bar), Some(layout)) = (self.bar.as_mut(), self.layout.as_ref())
                         && bar.release(&state, layout, local, moved, clicks)
                     {
@@ -1036,7 +1047,8 @@ impl<S: Surfaces> Hud<S> {
             if voice != bar.voice {
                 self.next_voice = now + FRAME;
                 // Other words can need another width.
-                redraw |= voice.caption != bar.voice.caption && self.hidden == 0;
+                redraw |= (voice.caption != bar.voice.caption || voice.bypass != bar.voice.bypass)
+                    && self.hidden == 0;
                 bar.voice = voice;
                 repaint = true;
             }

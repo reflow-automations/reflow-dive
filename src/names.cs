@@ -23,9 +23,12 @@
 //   {"id":14,"cmd":"look","mark":true}     whether the front window looks the same: {hwnd, title, process,
 //                                          still, changed, part}. still: as at the last look. changed:
 //                                          not as at the look with mark, part: how much of it, 0 to 1.
-//                                          Without a marked look there is no changed and no part
+//                                          Without a marked look there is no changed and no part.
+//                                          moving: how much of it is not as at the last look
 //   {"id":15,"cmd":"read","name":"..."}    the text on the screen as {text, from, cut}. from: name,
 //                                          selection, field, document or screen. The name is optional
+//   {"id":25,"cmd":"address","hwnd":".."}  what is in the address bar of that browser: {address}
+//   {"id":24,"cmd":"playing"}              whether a video or music plays: {playing}
 //   {"id":16,"cmd":"sound","what":"...","times":1}  louder, softer, off, on, play, pause, next or previous
 //   {"id":17,"cmd":"minimize"}             minimize the front window
 //   {"id":18,"cmd":"arrange","to":"left"}  put a window in a half or a quarter of its screen: left, right,
@@ -81,6 +84,8 @@ static class Names
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hwnd, int command);
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern void SwitchToThisWindow(IntPtr hwnd, bool byKeys);
+    [DllImport("user32.dll")] static extern void mouse_event(uint what, int x, int y, uint data, UIntPtr more);
     [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr hwnd);
     [DllImport("user32.dll")] static extern bool AttachThreadInput(uint from, uint to, bool attach);
     [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hwnd, uint command);
@@ -790,12 +795,13 @@ static class Names
         return reply;
     }
 
-    /// What is in the address bar of a browser: an address can carry data to a stranger.
+    /// What is in the address bar of a browser: an address can carry data to a stranger. And in the box
+    /// of a program for code that opens files, and runs commands with ">" in front.
     static string Address(AutomationElement element, AutomationElement.AutomationElementInformation now)
     {
         var label = (now.Name ?? "").ToLowerInvariant();
         object pattern;
-        if (now.IsPassword || !(label.Contains("address") || label.Contains("adres")) || !element.TryGetCurrentPattern(ValuePattern.Pattern, out pattern)) return "";
+        if (now.IsPassword || !(label.Contains("address") || label.Contains("adres") || label.Contains("by name") || label.Contains("op naam") || label.Contains("append") || label.Contains("command")) || !element.TryGetCurrentPattern(ValuePattern.Pattern, out pattern)) return "";
         var value = ((ValuePattern)pattern).Current.Value ?? "";
         return value.Length > 2000 ? value.Substring(0, 2000) : value;
     }
@@ -845,6 +851,8 @@ static class Names
         var window = GetAncestor(WindowFromPoint(new POINT { X = (int)x, Y = (int)y }), 2);
         there["hwnd"] = window.ToInt64().ToString();
         there["class"] = Class(window);
+        there["window"] = Title(window);
+        if (there["kind"].Equals("field") && AutomationElement.FromPoint(new System.Windows.Point(x, y)).Current.IsPassword) there["password"] = true;
         if (Admin(window)) there["admin"] = true;
         return there;
     }
@@ -1005,14 +1013,17 @@ static class Names
     }
 
     /// The display with the front window, small enough for a phone. When it still looks the
-    /// same as the picture with this tag, only that is said.
-    static Reply Screen(string seen, object drawn)
+    /// same as the picture with this tag, only that is said. `wanted` is another display to show
+    /// instead, counted from 1. `front` says where the front window is, whatever is shown.
+    static Reply Screen(string seen, object drawn, int wanted)
     {
         var all = Displays();
         if (all.Count == 0) return new Reply { { "error", "no display" } };
         RECT window;
         int at = GetWindowRect(GetForegroundWindow(), out window) ? all.FindIndex(r => Inside(r, window)) : -1;
         if (at < 0) at = Math.Max(0, all.FindIndex(r => r.Left == 0 && r.Top == 0));
+        int front = at + 1;
+        if (wanted >= 1 && wanted <= all.Count) at = wanted - 1;
         RECT area = all[at];
         int w = area.Right - area.Left, h = area.Bottom - area.Top;
         double scale = Math.Min(1.0, 1280.0 / Math.Max(w, h));
@@ -1040,7 +1051,7 @@ static class Names
             var bytes = new byte[Math.Abs(bits.Stride) * small.Height];
             Marshal.Copy(bits.Scan0, bytes, 0, bytes.Length);
             small.UnlockBits(bits);
-            var reply = new Reply { { "screens", all.Count }, { "screen", at + 1 } };
+            var reply = new Reply { { "screens", all.Count }, { "screen", at + 1 }, { "front", front } };
             if (seen != "" && seen == sentTag && seen.StartsWith(at + "-") && Alike(bytes, Math.Abs(bits.Stride))) { reply["tag"] = seen; reply["same"] = true; return reply; }
             sent = bytes;
             // Its start time is in it, so a tag from an earlier run never fits.
@@ -1221,6 +1232,7 @@ static class Names
         if (now == null) return new Reply { { "error", "the window has no size" } };
         double part;
         var reply = new Reply { { "hwnd", about["hwnd"] }, { "title", about["window"] }, { "process", about["process"] }, { "still", Same(last, now, out part) } };
+        reply["moving"] = part;
         last = now;
         if (mark) marked = now;
         if (marked == null) return reply;
@@ -1326,7 +1338,8 @@ static class Names
     }
 
     /// The lines on screen sit beside the terminal's input, a few levels up.
-    static Reply Terminal()
+    /// `least`: fewer lines than that are taken for a part of the window and not for its text.
+    static Reply Terminal(int least)
     {
         var element = AutomationElement.FocusedElement;
         var walker = TreeWalker.RawViewWalker;
@@ -1336,14 +1349,14 @@ static class Names
             if (level == 0 && element.TryGetCurrentPattern(TextPattern.Pattern, out pattern))
             {
                 var text = string.Concat(((TextPattern)pattern).GetVisibleRanges().Select(range => range.GetText(20000)));
-                if (text.Split('\n').Length > 5) return new Reply { { "text", text } };
+                if (text.Split('\n').Length >= least && text.Trim() != "") return new Reply { { "text", text } };
             }
             var cache = new CacheRequest { TreeFilter = Automation.RawViewCondition };
             cache.Add(AutomationElement.NameProperty);
             AutomationElementCollection lines;
             using (cache.Activate())
                 lines = element.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text));
-            if (lines.Count > 5) return new Reply { { "text", string.Join("\n", lines.Cast<AutomationElement>().Select(line => line.Cached.Name)) } };
+            if (lines.Count >= Math.Max(least, 2)) return new Reply { { "text", string.Join("\n", lines.Cast<AutomationElement>().Select(line => line.Cached.Name)) } };
             element = walker.GetParent(element);
         }
         return new Reply { { "error", "no terminal text" } };
@@ -1570,12 +1583,21 @@ static class Names
         SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0, NOSIZE | NOMOVE | ASYNC);
         SetForegroundWindow(hwnd);
         if (joined) AttachThreadInput(mine, theirs, false);
-        for (int tries = 0; tries < 20; tries++)
-        {
-            if (GetForegroundWindow() == hwnd) return true;
-            Thread.Sleep(20);
-        }
-        return false;
+        if (Until(400, () => GetForegroundWindow() == hwnd)) return true;
+        // Windows gives the front only to the program that had the last input. So this gives an input
+        // that does nothing: a mouse that moves by zero.
+        mouse_event(0, 0, 0, 0, UIntPtr.Zero);
+        SetForegroundWindow(hwnd);
+        if (Until(300, () => GetForegroundWindow() == hwnd)) return true;
+        SwitchToThisWindow(hwnd, true);
+        if (Until(300, () => GetForegroundWindow() == hwnd)) return true;
+        // A window that comes back from the taskbar always gets the front. Not a full one: a game in
+        // there can take that badly.
+        if (IsZoomed(hwnd)) return false;
+        ShowWindowAsync(hwnd, SW_MINIMIZE);
+        Until(400, () => IsIconic(hwnd));
+        ShowWindowAsync(hwnd, SW_RESTORE);
+        return Until(600, () => GetForegroundWindow() == hwnd);
     }
 
     // -- sound -----------------------------------------------------------------
@@ -1610,7 +1632,8 @@ static class Names
     /// Pauses what plays, or goes on with what was paused last. The key on a keyboard and the command
     /// of Windows are both one switch: "pause" for a second time starts the music again. So this asks
     /// Windows which programs play. Through reflection, because csc.exe does not know this part.
-    static Reply Players(bool play)
+    /// With `ask` it only looks whether anything plays.
+    static Reply Players(bool play, bool ask = false)
     {
         const int PLAYING = 4;
         var type = Type.GetType("Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType=WindowsRuntime");
@@ -1632,6 +1655,7 @@ static class Names
             return Problem("the player did not start");
         }
         var busy = all.Where(plays).ToList();
+        if (ask) return new Reply { { "ok", true }, { "playing", busy.Count > 0 } };
         if (busy.Count == 0) return Problem("nothing is playing");
         foreach (var one in busy) if (!true.Equals(Finish(Call(one, "TryPauseAsync"), typeof(bool)))) return Problem("the player did not stop");
         return new Reply { { "ok", true } };
@@ -1832,7 +1856,8 @@ static class Names
             case "focus": return Focus();
             case "content": return Within(900, Content);
             case "reveal": return Within(1700, delegate { return Reveal(name as string ?? ""); });
-            case "terminal": return Within(1700, Terminal);
+            case "terminal": return Within(1700, delegate { return Terminal(6); });
+            case "prompt": return Within(1700, delegate { return Terminal(1); });
             case "copy": return Copy(text as string ?? "");
             case "restore": return Restore();
             case "windows": return Windows();
@@ -1842,6 +1867,11 @@ static class Names
             case "read":
                 return Within(1400, delegate { return Read(GetForegroundWindow(), name as string ?? ""); }) ?? Problem("the app did not give its text in time");
             case "sound": return Sound(given("what") as string ?? "", given("times"));
+            case "playing": return Within(1500, delegate { return Players(false, true); });
+            case "address":
+                long page;
+                if (!long.TryParse(Convert.ToString(given("hwnd")), out page)) return Problem("no window");
+                return Within(700, delegate { return new Reply { { "address", PageAddress(new IntPtr(page)) } }; }) ?? Problem("the address did not come in time");
             case "minimize": return Minimize();
             case "microphone": return Microphone();
             case "at": return Within(1200, delegate { return Under(Convert.ToDouble(x), Convert.ToDouble(y)); });
@@ -1853,9 +1883,10 @@ static class Names
             case "locked": return Locked();
             case "awake": return Awake(true.Equals(given("on")));
             case "screen":
-                object drawn;
+                object drawn, wanted;
                 request.TryGetValue("drawn", out drawn);
-                return Screen(text as string ?? "", drawn);
+                request.TryGetValue("screen", out wanted);
+                return Screen(text as string ?? "", drawn, Convert.ToInt32(wanted));
             case "front_on": return OnDisplay(request, FrontOn);
             case "move_to": return OnDisplay(request, MoveTo);
             case "closeup":

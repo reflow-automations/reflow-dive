@@ -9,15 +9,15 @@ export const homedir = () => globalThis.FAKE_HOME
 // live.mjs
 export class Camera {
   stop() {}
-  async take() {
-    return null
+  async take(seen, drawn, screen) {
+    return globalThis.SHOT?.(screen) ?? null
   }
 }
 // remote.mjs
 export class Phones {
   list = ['phone']
   newCode() {
-    return ''
+    return '12345678'
   }
   forgetAll() {}
 }
@@ -26,6 +26,7 @@ export const startRemote = async () => {
 }
 // tailscale.mjs
 export const network = startRemote
+export const situation = async () => globalThis.TAILSCALE?.() ?? { step: 'install' }
 export const serve = async () => {}
 export const unserve = async () => ({ ok: true })
 // the Agent SDK
@@ -44,7 +45,7 @@ export const whisperTranscribe = (audio) => new Promise((resolve) => setTimeout(
 // windows.mjs
 export const runningPrograms = () => []
 export const startMenu = async () => globalThis.FAKE_APPS
-export const startApp = async () => {}
+export const startApp = async (id) => globalThis.STARTED?.(id)
 export const openPath = async (path) => globalThis.OPENED(`open_path ${path}`)
 export const openPage = async (url) => globalThis.OPENED(`open_url ${url.href}`)
 export const lockComputer = async () => {}

@@ -3,6 +3,8 @@
  */
 
 import { dropDraft, showDraft, yesFirst } from './asking.mjs'
+import { bypassOn, pageAddress } from './bypass.mjs'
+import { stopCommand } from './commandline.mjs'
 import { actsFor, holdKeyNeeds } from './hands.mjs'
 import { byHands } from './handwork.mjs'
 import { deskdive } from './motor.mjs'
@@ -35,6 +37,8 @@ export function noteTyped(step) {
   } else if (step.click_name && /^(?:row|item)$/.test(dive.pressed)) dive.typed = ''
 }
 
+export const OWN_PAGE = 'BLOCKED: this is the page for the phone of the user. It is not opened on this computer. Nothing was done'
+
 /** A text longer than this is pasted. */
 const PASTES = 60
 
@@ -42,11 +46,18 @@ const PASTES = 60
 async function typeSafely(step, chord, front) {
   const place = (of) => [of?.process, of?.hwnd, of?.control, of?.label].join('|')
   const still = async () => place(await askAx('focus')) === place(front)
+  // The page for the phone can do what only he may do, such as the bypass.
+  if (dive.ownHost && risk.isAddressBar(front) && `${front.value ?? ''} ${field === typedIn ? dive.typed : ''}${step.type ?? ''}`.toLowerCase().includes(dive.ownHost)) throw new Error(OWN_PAGE)
   if (chord) {
+    // Enter can be the button of the page, so it matters which page it is.
+    const presses = /(?:^|\+)(?:enter|return|space)$/.test(chord.join('+')) && risk.BROWSER.test(front?.process ?? '')
+    if (presses) front.address = await pageAddress(front)
     let does = risk.chordDoes(chord, front)
+    // Words in Blender are for its Python window. A number there is only a size.
+    if (/^blender$/i.test(front?.process ?? '') && isEnter(chord) && /[a-z_]{2,}/i.test(field === typedIn ? dive.typed : '')) does = `Code starten in ${front.app || front.process}`
     // Enter on a file opens it, and a file can be a program.
     if (!does && isEnter(chord) && front?.process === 'explorer' && front.role !== 'AXTextArea' && (await startsSomething(front.label))) does = `Starten: ${front.label}`
-    if (does && dive.source === 'phone' && (risk.costsMoney(front?.label, /button|menuitem|hyperlink/i.test(front?.role ?? '') ? 'button' : 'field') || risk.costsMoney(front?.window))) throw new Error(NO_MONEY)
+    if (does && dive.source === 'phone' && (risk.costsMoney(front?.label, /button|menuitem|hyperlink/i.test(front?.role ?? '') ? 'button' : 'field') || (!presses && risk.costsMoney(front?.window)) || risk.onPayPage(front) || (presses && risk.hasLastButton((await askAx('list'))?.items ?? [], front)))) throw new Error(NO_MONEY)
     if (step.hold_ms) return byHands(actsFor(step), { ask: does ?? holdKeyNeeds(step.keys, front, risk.chordDoes), still })
     if (step.times > 1) {
       // One yes for forty times is not what he said yes to.
@@ -154,6 +165,8 @@ export async function typeStep(step) {
   if (front?.admin && !(step.keys && win.switchesWindow(step.keys))) throw new Error(ADMIN)
   if (front?.password && step.type !== undefined) throw new Error('BLOCKED: this is a password field. The user has to type that. Nothing was typed')
   const chord = step.keys?.map((key) => key.toLowerCase())
+  // Loose letters and Ctrl+V fill it just as well.
+  if (front?.password && chord && !['tab', 'shift+tab', 'escape', 'esc'].includes(chord.join('+')) && (!win.switchesWindow(step.keys) || chord.includes('v'))) throw new Error('BLOCKED: this is a password field. The user has to fill that in. Only Tab, Shift+Tab and Escape work there. Nothing was pressed')
   // Escape closes the window with notifications, and types nothing.
   if (WINDOWS && chord && win.closesPanel(chord, front)) return deskdive('desktop_act', toDeskDive(step))
   const owner = await keyboardOwner()
@@ -169,12 +182,14 @@ export async function typeStep(step) {
     : (isCommand && !isPaste && !isReturn) || chord?.join('+') === 'ctrl+`'
   if (owner.shell) {
     if (harmless) return deskdive('desktop_act', toDeskDive(step))
-    throw new Error(`BLOCKED: the keyboard is in a terminal that is not a running Claude Code session (${owner.shell}). Nothing was typed`)
+    if (WINDOWS && chord?.join('+') === 'ctrl+c') return stopCommand()
+    throw new Error(`BLOCKED: the keyboard is in a terminal that is not a running Claude Code session (${owner.shell}). For a command there is run_command. Nothing was typed`)
   }
   if (owner.waiting) throw new Error(`BLOCKED: "${owner.session}" is waiting on a question of its own. The user has to answer that. Nothing was typed`)
 
   if (isReturn) {
     if (chord.length > 1 || dive.draft?.number !== owner.number || dive.draft.session !== owner.session) throw new Error('BLOCKED: there is no text here that the user has been shown. Return was not pressed')
+    if (bypassOn()) dive.sendApproved = true
     if (!dive.sendApproved && !dive.draft.asked) {
       // Not asked yet, so that happens now.
       await waitForAll()
@@ -182,7 +197,7 @@ export async function typeStep(step) {
       throw new Error('BLOCKED: the user is being asked now. Stop here')
     }
     if (!dive.sendApproved) throw new Error('BLOCKED: the user has not said yes yet. Ask "Send it?" and stop. Return was not pressed')
-    if (!(await terminalShows(dive.draft.text))) throw new Error('BLOCKED: the text the user said yes to is no longer in the box. Return was not pressed')
+    if (!(await terminalShows(dive.draft.text, true))) throw new Error('BLOCKED: the text the user said yes to is no longer in the box. Return was not pressed')
     const result = await deskdive('desktop_act', toDeskDive(step))
     dropDraft()
     dive.sendApproved = false
@@ -193,6 +208,8 @@ export async function typeStep(step) {
     if (!harmless && !clears && !['backspace', 'delete', 'left', 'right'].includes(chord.join('+'))) {
       throw new Error(`BLOCKED: ${step.keys.join('+')} is not allowed in a Claude Code session`)
     }
+    // He said yes to the text as it was shown, or is about to.
+    if (!harmless && !clears && dive.draft?.number === owner.number && dive.draft.session === owner.session) throw new Error('BLOCKED: the user has been shown the text that is there, so it is not changed bit by bit. Clear it with ctrl+u and type all of it again. Nothing was pressed')
     const result = await deskdive('desktop_act', toDeskDive(step))
     if (clears) dropDraft()
     return result
@@ -226,6 +243,11 @@ export async function typeStep(step) {
   // "en stuur het" is about this text, and that is what the question is for.
   if (words && approves(words)) inbox.splice(0, inbox.length, ...inbox.filter(({ press }) => press !== dive.workingPress))
   else if (words) throw new TalkedOn(words, true)
+  // With the bypass on it goes at once, unless he said that it has to wait.
+  if (bypassOn() && !/\bniet (?:meteen |direct |gelijk )?(?:versturen|verzenden|sturen)\b|\bstuur (?:het |hem |dat )?(?:nog )?niet\b|\balleen (?:maar )?typen\b/i.test(dive.working)) {
+    const { info } = await typeStep({ keys: ['Return'] })
+    return { info: { ...info, sent: true } }
+  }
   showDraft()
   return result
 }

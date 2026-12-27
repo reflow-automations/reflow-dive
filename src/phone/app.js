@@ -1,5 +1,5 @@
 const $ = (id) => document.getElementById(id)
-const show = (id) => { for (const name of ['pair', 'unlock', 'remote']) $(name).hidden = name !== id }
+const show = (id) => { for (const name of ['pair', 'unlock', 'remote']) $(name).hidden = name !== id; turn() }
 
 const post = (path, data, type = 'application/json', more = {}) =>
   // Outside, a request can hang for minutes without failing.
@@ -14,7 +14,16 @@ async function deliver(path, data, type, more) {
   return false
 }
 /** A message about the phone itself, which stays until the computer says something new. */
-const note = (text) => ($('status').textContent = text)
+function note(text) {
+  $('status').textContent = text
+  flash('status')
+}
+/** What the picture is. Held sideways only a picture that is not live says so. */
+function caption(text) {
+  $('screenNote').textContent = text
+  if (text === 'Live beeld') delete document.querySelector('figure').dataset.note
+  else document.querySelector('figure').dataset.note = text
+}
 
 /** Which of the three screens belongs here now. */
 async function start() {
@@ -36,7 +45,8 @@ async function start() {
 function offline() {
   $('dot').className = ''
   note('Geen verbinding, ik probeer het opnieuw')
-  $('screenNote').textContent = 'Oud beeld, geen verbinding'
+  $('status').classList.add('stays')
+  caption('Oud beeld, geen verbinding')
 }
 
 $('pairForm').addEventListener('submit', async (event) => {
@@ -92,16 +102,24 @@ async function stayOn(on) {
 
 function draw(state) {
   $('dot').className = state.locked ? '' : state.busy ? 'busy' : 'on'
-  $('status').textContent = state.locked ? 'Je pc is vergrendeld' : state.status || (state.busy ? 'Bezig' : 'Klaar om te luisteren')
+  const doing = state.locked ? 'Je pc is vergrendeld' : state.status || (state.busy ? 'Bezig' : 'Klaar om te luisteren')
+  if (doing !== $('status').textContent) note(doing)
+  $('status').classList.toggle('stays', Boolean(state.busy || state.locked))
   $('heard').hidden = !state.heard
   $('heard').textContent = state.heard ? `Gehoord: ${state.heard}` : ''
   $('reply').textContent = state.reply
+  if (state.heard !== last.heard || state.reply !== last.reply) flash('words')
   // Only about something that was done.
   $('wrong').hidden = !state.heard || state.busy || Boolean(state.review) || state.locked
   if (state.reply && state.reply !== last.reply && last.reply !== undefined) speak(state.reply)
   $('wipe').hidden = !state.drawn
+  // An older program on the computer does not know this yet.
+  $('bypass').hidden = state.bypass === undefined
+  $('menu').classList.toggle('bypass', Boolean(state.bypass))
+  $('bypass').setAttribute('aria-pressed', String(Boolean(state.bypass)))
+  $('bypass').textContent = state.bypass ? `Bypass aan tot ${state.bypass}` : 'Bypass: uit'
   if (state.review?.id !== last.review?.id) ask(state.review)
-  if (state.locked) $('screenNote').textContent = 'Geen beeld, je pc is vergrendeld'
+  if (state.locked) caption('Geen beeld, je pc is vergrendeld')
   // A picture that was taken anyway while it works, or a new one when it has finished.
   // Only the live picture has the drawings in it.
   if (!state.locked && !state.review && !live && (state.picture !== last.picture || (last.busy && !state.busy) || state.drawn !== last.drawn)) once()
@@ -117,6 +135,7 @@ $('heard').addEventListener('click', () => {
   // What he was typing himself is not thrown away for it.
   if ($('text').value.trim() && $('text').value !== filled) note('Er staat al iets in het vak. Maak het eerst leeg.')
   else $('text').value = filled = last.heard ?? ''
+  if (sideways.matches) menu(true)
   $('text').focus()
 })
 $('wrong').addEventListener('click', async () => {
@@ -155,7 +174,7 @@ showAloud()
 
 async function picture(into = $('screen'), from = '/screen') {
   const answer = await fetch(from).catch(() => null)
-  if (!answer?.ok) { if (into === $('screen')) $('screenNote').textContent = 'Geen beeld op dit moment'; return }
+  if (!answer?.ok) { if (into === $('screen')) caption('Geen beeld op dit moment'); return }
   const old = into.src
   into.src = URL.createObjectURL(await answer.blob())
   if (old.startsWith('blob:')) URL.revokeObjectURL(old)
@@ -163,7 +182,7 @@ async function picture(into = $('screen'), from = '/screen') {
 }
 /** The time says how old it is, also when somebody looks again much later. */
 function still(age = 0) {
-  $('screenNote').textContent = `Stil beeld van ${new Date(Date.now() - age * 1000).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`
+  caption(`Stil beeld van ${new Date(Date.now() - age * 1000).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`)
 }
 
 // -- live ------------------------------------------------------------------------
@@ -188,10 +207,10 @@ async function film() {
       const arrived = reply?.status === 204 || (reply?.status === 200 && (await put(reply)))
       if (mine !== filming) return
       if (arrived) {
-        $('screenNote').textContent = 'Live beeld'
+        caption('Live beeld')
         chooser(Number(reply.headers.get('x-screens')), Number(reply.headers.get('x-screen')))
       } else {
-        $('screenNote').textContent = reply?.status === 409 ? 'Geen beeld op dit moment' : 'Oud beeld, slechte verbinding'
+        caption(reply?.status === 409 ? 'Geen beeld op dit moment' : 'Oud beeld, slechte verbinding')
         wait = 2500
       }
     }
@@ -214,7 +233,7 @@ async function once() {
   const mine = ++looks
   const reply = await fetch('/live?seen=', { signal: AbortSignal.timeout(10_000) }).catch(() => null)
   if (live || mine !== looks) return
-  if (reply?.status !== 200 || !(await put(reply))) return ($('screenNote').textContent = 'Geen beeld op dit moment')
+  if (reply?.status !== 200 || !(await put(reply))) return caption('Geen beeld op dit moment')
   chooser(Number(reply.headers.get('x-screens')), Number(reply.headers.get('x-screen')))
   still()
 }
@@ -230,8 +249,58 @@ function setLive(on) {
   once()
 }
 $('live').addEventListener('click', () => setLive(!live))
-$('wipe').addEventListener('click', () => deliver('/wipe'))
-$('enlarge').addEventListener('click', () => $('enlarge').classList.toggle('big'))
+$('wipe').addEventListener('click', () => { menu(false); deliver('/wipe') })
+$('enlarge').addEventListener('click', () => {
+  if (!sideways.matches) return $('enlarge').classList.toggle('big')
+  // Sideways it is as large as it can be. A touch brings the last message back, or takes it away.
+  if ($('more').classList.contains('open')) return menu(false)
+  if ($('words').classList.contains('fresh')) return $('words').classList.remove('fresh')
+  flash('words')
+  flash('status')
+})
+
+// -- held sideways ----------------------------------------------------------------
+
+/** Wide enough that the keyboard of a phone held upright is not taken for this. */
+const sideways = matchMedia('(orientation: landscape) and (min-width: 500px) and (max-height: 560px)')
+/** The bars of the phone go away, unless the user brought them back himself. */
+let full = true
+function turn() {
+  const [root, on] = [document.documentElement, sideways.matches && !$('remote').hidden]
+  if (on === root.classList.contains('game')) return
+  root.classList.toggle('game', on)
+  $('enlarge').classList.remove('big')
+  $('enlarge').setAttribute('aria-label', on ? 'Laatste bericht tonen of verbergen' : 'Beeld groot of klein maken')
+  menu(false)
+  full = true
+  if (on) { flash('words'); flash('status') } else if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
+}
+sideways.addEventListener('change', turn)
+// A phone only allows this right after a touch.
+document.addEventListener('pointerup', () => {
+  if (full && !document.fullscreenElement && document.documentElement.classList.contains('game')) document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {})
+})
+document.addEventListener('fullscreenchange', () => {
+  if (!document.fullscreenElement && !document.hidden && document.documentElement.classList.contains('game')) full = false
+})
+
+function menu(open) {
+  $('more').classList.toggle('open', open)
+  $('menu').setAttribute('aria-expanded', String(open))
+}
+$('menu').addEventListener('click', () => menu(!$('more').classList.contains('open')))
+
+/** Shows a message over the picture, as long as it takes to read it. */
+const fading = {}
+function flash(id) {
+  const box = $(id)
+  const { length } = box.textContent.trim()
+  clearTimeout(fading[id])
+  box.classList.toggle('fresh', length > 0)
+  fading[id] = setTimeout(() => box.classList.remove('fresh'), Math.min(20_000, 4000 + length * 60))
+}
+// Whoever scrolls through a long answer is still reading.
+$('words').addEventListener('scroll', () => $('words').classList.contains('fresh') && flash('words'))
 
 /** Only there when the computer has more than one screen. */
 function chooser(count, now) {
@@ -244,6 +313,7 @@ function chooser(count, now) {
       button.type = 'button'
       button.textContent = `Scherm ${i + 1}`
       button.addEventListener('click', async () => {
+        menu(false)
         const reply = await post('/view', { screen: i + 1 }).catch(() => null)
         if (!reply) note('Geen verbinding, niet aangekomen')
         else if (reply.status === 409 && last.busy) note('Wacht tot hij klaar is, of druk op STOP')
@@ -262,7 +332,7 @@ function ask(review) {
   if (!review) return $('review').open && $('review').close()
   $('what').textContent = review.title ?? review.what
   $('why').textContent = review.why ?? ''
-  for (const [id, label, words] of [['asked', 'Jij vroeg', review.asked], ['typed', review.certain ? 'In het veld staat' : 'Ik typte', review.typed]]) {
+  for (const [id, label, words] of [['asked', 'Jij vroeg', review.asked], ['typed', review.label ?? (review.certain ? 'In het veld staat' : 'Ik typte'), review.typed]]) {
     $(id).hidden = !words
     $(id).textContent = words ? `${label}: "${words}"` : ''
   }
@@ -349,6 +419,8 @@ setInterval(async () => {
   if (away) { away = false; listen() }
 }, 6000)
 
+// While it is on, nothing is asked before sending and deleting. The computer says until when.
+$('bypass').addEventListener('click', () => deliver('/bypass', { on: !last.bypass }))
 $('lock').addEventListener('click', () => {
   if (confirm('Je pc vergrendelen? Daarna kun je hem niet meer op afstand besturen.')) deliver('/lock').then((done) => done && note('Je pc is vergrendeld'))
 })
@@ -363,6 +435,7 @@ $('textForm').addEventListener('submit', async (event) => {
   if (!(await deliver('/text', lastText))) return
   lastText = {}
   if ($('text').value.trim() === text) $('text').value = ''
+  menu(false)
 })
 let lastText = {}
 const newId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
@@ -592,7 +665,7 @@ $('talk').addEventListener('keyup', (event) => { if (event.key === ' ') release(
 $('talk').addEventListener('contextmenu', (event) => event.preventDefault())
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { release(); closeMicrophone() } else if (!$('remote').hidden) {
-    $('screenNote').textContent = 'Oud beeld'
+    caption('Oud beeld')
     start()
   }
 })
@@ -616,3 +689,5 @@ function waves() {
 }
 
 start()
+// So the app says what is wrong when the computer is off.
+navigator.serviceWorker?.register('/sw.js').catch(() => {})

@@ -73,7 +73,7 @@ pub struct PillLayout {
     pub(super) status: Rect,
     pub(super) host: Rect,
     /// Claude Dive: the size buttons, local like every other region.
-    pub(super) sizers: [Option<(Rect, super::bar::Sizer)>; 2],
+    pub(super) sizers: [Option<(Rect, super::bar::Sizer)>; 3],
     /// Claude Dive: where the sound waves go.
     pub(super) wave: Option<Rect>,
 }
@@ -337,7 +337,7 @@ impl PillLayout {
             resume,
             confirm,
             cancel,
-            sizers: [None, None],
+            sizers: [None; 3],
             wave: None,
         }
     }

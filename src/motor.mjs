@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process'
 import { existsSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import process from 'node:process'
+import { pressBypass } from './bypass.mjs'
 import { handle, stopAll } from './commands.mjs'
 import { jsonLines } from './lines.mjs'
 import { fail } from './log.mjs'
@@ -52,6 +53,8 @@ export async function startMotor() {
   jsonLines(desk.stdout, (message) => {
     // Typed into the bar at the top of the screen.
     if (message.method === 'deskdive/typed') return void handle(message.params.text.trim())
+    // The button in the bar. DeskDive does not count a press of its own or of the hands.
+    if (message.method === 'deskdive/bypass') return pressBypass('pc')
     // Stop in the bar, or Escape twice. It counts like a spoken stop.
     if (message.method === 'deskdive/stopped') return void stopAll()
     replies.get(message.id)?.(message)

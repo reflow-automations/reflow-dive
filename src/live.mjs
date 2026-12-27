@@ -37,10 +37,10 @@ export class Camera {
   }
 
   /**
-   * The display with the front window. `drawn` is what has to be drawn on it. `seen` is the tag of the picture the phone has already:
+   * The display with the front window, or number `screen`. `drawn` is what has to be drawn on it. `seen` is the tag of the picture the phone has already:
    * when nothing has changed only `same` comes back, which saves mobile data.
    */
-  take(seen = '', drawn = []) {
+  take(seen = '', drawn = [], screen = 0) {
     clearTimeout(this.#off)
     this.#off = setTimeout(() => this.stop(), NOBODY_WATCHES)
     this.#off.unref?.()
@@ -55,7 +55,7 @@ export class Camera {
         clearTimeout(late)
         resolve(reply)
       })
-      this.#reader.stdin.write(`${JSON.stringify({ id, cmd: 'screen', text: seen, drawn })}\n`)
+      this.#reader.stdin.write(`${JSON.stringify({ id, cmd: 'screen', text: seen, drawn, screen })}\n`)
     })
   }
 

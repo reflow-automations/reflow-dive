@@ -17,6 +17,8 @@ On top of the table below, for Windows:
 | `src/mcp.rs`, `src/control/mod.rs`, `src/control/owner.rs` | `deskdive/rest`: the host has finished, so moving the mouse is no longer taking over and does not wipe drawings. |
 | `src/overlay/voice.rs` (new), `src/mcp.rs`, `src/overlay/bar.rs`, `src/overlay/render.rs`, `src/overlay/native.rs`, `src/overlay/layout.rs`, `src/overlay/mod.rs` | The host sends what it hears. The bar shows it as sound waves with a few words. Drawings are thicker, and text can be large. |
 | `src/desktop/win32.rs`, `src/desktop/win32/input.rs`, `src/desktop/driver.rs` | Typing stops when another window comes to the front. Signs such as `?` and `>` press Shift as well. Swapped mouse buttons and displays of different scale are taken into account. A short rest before scrolling. |
+| `src/overlay/bar.rs`, `src/overlay/voice.rs`, `src/overlay/render.rs`, `src/overlay/native.rs`, `src/overlay/layout.rs`, `src/overlay/mod.rs`, `src/mcp.rs`, `src/control/mod.rs`, `src/control/owner.rs` | A Bypass button for a host that says whether its bypass is on, with an orange edge while it is. A press is only passed on to the host. |
+| `src/desktop/win32/input.rs` | A click of the host's own drawing hand does not press buttons of the bar either. |
 | `src/control/native.rs` | Opening a link no longer counts as failed, because `explorer.exe` always reports 1. |
 
 Claude Dive builds DeskDive from commit `bea062db9e93bc136875e3a00cb411fd57bcabb8` with

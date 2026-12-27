@@ -15,6 +15,7 @@ import { siteFor, tabFor } from './sites.mjs'
 import { likeness } from './sound.mjs'
 import { dive, halted, HALTED, own, pause, plain, story } from './state.mjs'
 import { runStep } from './steps.mjs'
+import { OWN_PAGE } from './typing.mjs'
 import * as win from './windows.mjs'
 import { WINDOWS } from './windows.mjs'
 
@@ -22,6 +23,7 @@ import { WINDOWS } from './windows.mjs'
 export async function waitForApp(name) {
   const wanted = typeof name === 'string' ? name.toLowerCase() : ''
   const began = Date.now()
+  let looked = 0
   while (WINDOWS && Date.now() < began + 8000) {
     if (halted()) throw new Error(HALTED)
     const { app, before, was, hwnd } = opening ?? {}
@@ -35,6 +37,14 @@ export async function waitForApp(name) {
       opening.sure = Boolean(right)
       dive.expected = front.process
       return true
+    }
+    // Windows can keep a program that has just started behind the others. Then its new window is there,
+    // and only has to be brought to the front.
+    if (before && Date.now() > began + 1200 && Date.now() > looked + 700) {
+      looked = Date.now()
+      const fresh = ((await askAx('windows'))?.open ?? []).filter((one) => !before.has(one.id)).map((one) => ({ ...one, window: one.title, hwnd: one.id }))
+      const mine = fresh.find((one) => apps.isApp(one, app)) ?? (fresh.length === 1 ? fresh[0] : null)
+      if (mine && mine.hwnd !== front?.hwnd) await askAx('front', { hwnd: mine.hwnd })
     }
     await pause(80)
   }
@@ -84,6 +94,7 @@ export async function openPage(address, ask = null) {
     throw new Error(`"${address.slice(0, 80)}" is no address`)
   }
   if (!/^https?:$/.test(url.protocol)) throw new Error('BLOCKED: only addresses that begin with http or https are opened')
+  if (dive.ownHost && url.hostname.replace(/\.$/, '') === dive.ownHost) throw new Error(OWN_PAGE)
   // DeskDive refuses this when the user has the mouse.
   if (ask) await yesFirst(ask)
   else await deskdive('desktop_act', { action: { wait: { secs: 0, nanos: 1_000_000 } } })

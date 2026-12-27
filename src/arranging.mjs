@@ -10,6 +10,7 @@ import { askAx } from './reader.mjs'
 import * as risk from './risk.mjs'
 import { observe, openWindows, quickLook, shown, TINY } from './screen.mjs'
 import { dive, halted, HALTED, pause, plain } from './state.mjs'
+import { Spoken, wordsWait } from './talking.mjs'
 import * as win from './windows.mjs'
 
 const DONE = { info: { status: 'executed' } }
@@ -37,7 +38,9 @@ export async function arrange({ window: number, to }) {
   if (to === 'close' || to === 'kill') {
     // Reflow Dive itself can run in such a window, and then the phone cannot reach the PC any more.
     const console = win.shellReason({ process: wanted.process ?? '', class: wanted.class ?? '' }) && !/^explorer$/i.test(wanted.process ?? '')
-    if (to === 'kill') await yesFirst(`Hard afsluiten: ${wanted.app || wanted.process} (niet opgeslagen werk gaat weg)`)
+    const itself = /^(?:node|deskdive|names|hands|tailscale.*)$/i.test(wanted.process ?? '') || (console && /\breflow dive\b/i.test(wanted.window ?? ''))
+    if (to === 'kill' && itself) throw new Error('BLOCKED: Reflow Dive needs that program itself, so it is not ended. Nothing was closed')
+    if (to === 'kill') await yesFirst(`Hard afsluiten: ${wanted.app || wanted.process} (niet opgeslagen werk gaat weg${console ? ', en het is een opdrachtvenster' : ''})`)
     else if (console || /^(?:node|deskdive|tailscale.*)$/i.test(wanted.process ?? '')) await yesFirst(`Sluiten: ${wanted.app || wanted.process} (een opdrachtvenster)`)
   }
   const done = await askAx('arrange', { hwnd: String(wanted.hwnd), to })
@@ -69,15 +72,23 @@ export async function hover(spot) {
 }
 
 /** Waits until something is there, is gone, or stands still. Every half second it looks. */
-export async function waitFor({ name, gone, title, still, seconds = 30 }) {
+export async function waitFor({ name, gone, title, still, seconds = still ? 8 : 30 }) {
   const until = Date.now() + seconds * 1000
   let quiet = 0
+  // An advertisement or a video never stands still. For a short wait it is enough when only a part
+  // moves. A long one can be for a bar that fills up, and that is a part as well.
+  const short = still && seconds <= 10
+  let partly = 0
   for (;;) {
     if (halted()) throw new Error(HALTED)
+    if (!dive.quick && wordsWait()) throw new Spoken('he said something')
     await notPaused()
     if (still) {
-      quiet = (await quickLook())?.still ? quiet + 1 : 0
-      if (quiet >= 4) return DONE
+      const seen = await quickLook()
+      quiet = seen?.still ? quiet + 1 : 0
+      partly = seen?.still || seen?.moving < 0.3 ? partly + 1 : 0
+      if (quiet >= 4 || (short && partly >= 5)) return DONE
+      if (short && Date.now() > until) return DONE
     } else if (title) {
       if (plain((await askAx('focus'))?.window ?? '').includes(plain(title))) return DONE
     } else {

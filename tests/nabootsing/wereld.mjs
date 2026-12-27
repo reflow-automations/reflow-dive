@@ -24,6 +24,8 @@ globalThis.DESK = async (message, out) => {
   const status = () => ({ state: motor.state, generation_id: motor.run, review_id: motor.review })
   const paused = () => motor.state === 'paused'
   await wait(5)
+  // What the user does in the bar.
+  globalThis.BAR = out
   if (method === 'initialize') return out({ id, result: {} })
   if (method === 'deskdive/pause') {
     if (!paused()) motor.pause()
@@ -113,24 +115,35 @@ globalThis.READER = async ({ id, cmd, ...asked }, out) => {
   const now = `${screen.hwnd} ${screen.picture}`
   const { hwnd, title, process, app, items } = screen
   if (cmd === 'list') return say({ process, app, items })
-  if (cmd === 'focus') return say({ hwnd: String(hwnd), window: title, process, app, class: '', role: screen.role ?? 'AXTextArea', label: screen.label ?? 'Field', control: 'Edit/1', inside: '' })
-  if (cmd === 'windows') return say({ windows: [String(hwnd)], open: [{ id: String(hwnd), app, process, title }] })
-  if (cmd === 'at') return say({ name: '', kind: '', process, hwnd: String(hwnd), class: '', ...items.find((item) => item.x === asked.x && item.y === asked.y) })
+  if (cmd === 'focus') return say({ hwnd: String(hwnd), window: title, process, app, class: screen.class ?? '', admin: screen.admin, role: screen.role ?? 'AXTextArea', label: screen.label ?? 'Field', control: 'Edit/1', inside: '', password: screen.password, value: screen.value ?? '' })
+  if (cmd === 'address') return say({ address: screen.address ?? '' })
+  if (cmd === 'playing') return say(screen.playing === null ? { error: 'late' } : { ok: true, playing: Boolean(screen.playing) })
+  if (cmd === 'windows') return say({ windows: [String(hwnd)], open: [{ id: String(hwnd), app, process, title }, ...(screen.behind ? [screen.behind] : [])] })
+  if (cmd === 'front' && screen.behind?.id === asked.hwnd) {
+    Object.assign(screen, { hwnd: Number(asked.hwnd), app: screen.behind.app, process: screen.behind.process, title: screen.behind.title, behind: null })
+    return say({ ok: true })
+  }
+  if (cmd === 'at') return say({ name: '', kind: '', process, hwnd: String(hwnd), class: '', window: title, ...items.find((item) => item.x === asked.x && item.y === asked.y) })
   if (cmd === 'spots') return say({ spots: asked.at.map(([x, y]) => ({ name: '', kind: '', process, app, hwnd: String(hwnd), class: '', ...items.find((item) => Math.abs(item.x - x) <= item.width / 2 && Math.abs(item.y - y) <= item.height / 2) })) })
   if (cmd === 'arrange') {
     motor.did.push(`arrange ${asked.to} ${asked.hwnd}`)
     screen.picture++
     return say({ ok: true, gone: true })
   }
+  if (cmd === 'front_on') return say(screen.frontOn?.(asked.screen) ?? { ok: true, screens: 3 })
   if (cmd === 'set') return say(screen.set?.(asked) ?? { ok: true })
+  if (cmd === 'prompt') return say(screen.terminal === undefined ? { error: 'no terminal text' } : { text: screen.terminal })
+  if (cmd === 'copy') globalThis.COPIED = asked.text
+  if (cmd === 'terminal') return say({ text: screen.box ?? '' })
   if (cmd === 'content') return say({ text: screen.content })
   if (cmd === 'look') {
     if (asked.mark) screen.marked = now
     const still = screen.last === now
     screen.last = now
-    return say({ hwnd: String(hwnd), title, process, still, ...(asked.mark ? {} : { changed: screen.marked !== now, part: screen.marked === now ? 0 : 0.01 }) })
+    return say({ hwnd: String(hwnd), title, process, still: screen.moving === undefined && still, moving: screen.moving ?? (still ? 0 : 0.01), ...(asked.mark ? {} : { changed: screen.marked !== now, part: screen.marked === now ? 0 : 0.01 }) })
   }
   if (cmd === 'activate') {
+    if (screen.closed) return say({ problem: 'not open' })
     Object.assign(screen, { app: asked.name, process: asked.name.toLowerCase(), hwnd: hwnd + 1, title: asked.name })
     return say({ ok: true, hwnd: String(screen.hwnd), process: screen.process, app: screen.app, title: screen.title })
   }
@@ -149,6 +162,8 @@ globalThis.CLAUDE = (prompt, options) => {
     results.push(message)
     more?.()
   }
+  /** Words between two calls. */
+  claude.say = (text) => give({ type: 'assistant', message: { model: 'pretend', content: [{ type: 'text', text }], usage: { input_tokens: claude.tokens } } })
   const hook = options.hooks.PostToolUse[0].hooks[0]
   const stopHook = options.hooks.Stop?.[0].hooks[0]
   const ended = new Error('the turn ended in the hook')

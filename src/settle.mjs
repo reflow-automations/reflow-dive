@@ -37,7 +37,7 @@ export function kindOf(step, { item = null, browser = false, address = false, si
     return browser && /^(?:ctrl|cmd)\+r$|^f5$/.test(chord) ? 'follow' : 'press'
   }
   if (step.click_name) return browser && item === 'link' ? 'follow' : 'press'
-  if (step.click || step.scroll || step.drag || step.minimize || step.arrange || step.set || step.paint || step.hover) return 'press'
+  if (step.click || step.scroll || step.drag || step.minimize || step.run_command || step.arrange || step.set || step.paint || step.hover) return 'press'
   return 'silent'
 }
 

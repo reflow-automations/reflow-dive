@@ -12,8 +12,8 @@ import { log } from './log.mjs'
 import { startMenu } from './opening.mjs'
 import { quickSteps } from './quick.mjs'
 import { namesNow } from './screen.mjs'
-import { BIG_EFFORT, BIG_MODEL, EFFORT, MODEL } from './settings.mjs'
-import { dive, halted, inbox, own, pause, refresh, story } from './state.mjs'
+import { BIG_EFFORT, BIG_MODEL, EFFORT } from './settings.mjs'
+import { dive, halted, inbox, own, pause, refresh, story, usage } from './state.mjs'
 import { simple } from './steps.mjs'
 
 export const big = () => (dive.job?.runs ? dive.job : null)
@@ -22,11 +22,11 @@ export const BIG_MEMORY = 150_000
 /** Right after a big job he often wants something changed in it, so the memory stays this long. */
 export const AFTER_BIG = 120_000
 
-/** What Claude works with now. */
-const gear = { model: MODEL, effort: EFFORT }
+/** What Claude works with now. startClaude() fills it in. */
+export const gear = {}
 /** Another gear before a command, or between two calls. When it fails the old one is good enough. */
 export async function shift(up) {
-  const [model, effort] = up ? [BIG_MODEL, BIG_EFFORT] : [MODEL, EFFORT]
+  const [model, effort] = up ? [BIG_MODEL ?? usage.model, BIG_EFFORT] : [usage.model, EFFORT]
   try {
     if (model !== gear.model) await session.setModel(model)
     if (effort !== gear.effort) await session.applyFlagSettings({ effortLevel: effort })
@@ -62,7 +62,7 @@ export async function becomesBig() {
   await aside(`[${brief.BIG_RULES}]`)
 }
 
-/** What was said during a big job goes along between two calls, in his own words. */
+/** What was said during a job goes along between two calls, in his own words. */
 export async function passOn() {
   const said = inbox.filter((piece) => !piece.whole && !piece.later && piece.stops === dive.stops)
   if (!said.length) return
@@ -70,9 +70,10 @@ export async function passOn() {
   // From here a phone has a say in it, so its stricter rules count.
   if (said.some(({ from }) => from === 'phone')) dive.source = 'phone'
   const words = said.map(({ text }) => text).join(' ')
-  dive.job.hear(words)
+  big()?.hear(words)
+  dive.midAnswer = /\?\s*$/.test(words) || /^(?:(?:oke|en|maar|claude|zeg|he|hey)[ ,]+)*(?:wat|wie|waar|waarom|hoe|hoeveel|welke?|wanneer)\b/i.test(words)
   const hints = brief.hintsFor(words, { items: namesNow, apps: startMenu.map(({ name }) => name), own: own.read().lines }).map((line) => `[${line}]\n`).join('')
-  await aside(`${hints}[Said while you work. When it is about this job, work it in and go on. When it is something else and quick, do it now and then go on where you were. When it is not meant for you, go on]\n${words}`)
+  await aside(`${hints}[Said while you work. When it is about this job, work it in and go on. When it is something else and quick, do it now and then go on where you were. When it is a question, first answer it in one short sentence, as text before your next call, and then go on. When it is not meant for you, go on]\n${words}`)
 }
 
 /** A phone that is away sees nothing and cannot stop it. So a big job holds still until it is back. */

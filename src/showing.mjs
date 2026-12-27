@@ -162,16 +162,27 @@ export async function drawnNow() {
  * and a question until it has its answer. The next command takes it away.
  */
 let answerTimer = null
-export async function showAnswer(text) {
+export async function showAnswer(text, { lift = true } = {}) {
   if (!WINDOWS || dive.source !== 'pc' || text.length <= 44) return
   // He moved the mouse while Claude was still writing. The job is over, so that pause is too.
-  if ((await deskdive('session_status')).info.state === 'paused') await deskdive('session_resume')
+  if ((await deskdive('session_status')).info.state === 'paused') {
+    if (!lift) return
+    await deskdive('session_resume')
+  }
   const { info } = await observe(TINY, shown)
   canvas.say(text.length > 700 ? `${text.slice(0, 699)}…` : text, info.bounds)
   clearTimeout(answerTimer)
   answerTimer = setTimeout(hideAnswer, text.endsWith('?') ? 300_000 : 4000 + 60 * text.length)
   await showDrawings()
   await rest()
+}
+/** Shows a text on the screen in the middle of a job, such as the whole command that a yes is for. */
+export async function showOnScreen(text) {
+  if (!WINDOWS || dive.source !== 'pc') return
+  const { info } = await observe(TINY, shown)
+  canvas.say(text, info.bounds)
+  clearTimeout(answerTimer)
+  await showDrawings()
 }
 export function hideAnswer() {
   clearTimeout(answerTimer)

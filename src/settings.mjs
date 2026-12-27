@@ -16,15 +16,20 @@ export const MODEL = process.env.CLAUDE_DIVE_MODEL ?? (WINDOWS ? 'claude-sonnet-
 export const EFFORT = process.env.CLAUDE_DIVE_EFFORT ?? 'low'
 /** For a big job. Another effort keeps the warm memory of Claude. Another model starts cold. */
 export const BIG_EFFORT = process.env.CLAUDE_DIVE_BIG_EFFORT ?? 'medium'
-export const BIG_MODEL = process.env.CLAUDE_DIVE_BIG_MODEL ?? MODEL
+export const BIG_MODEL = process.env.CLAUDE_DIVE_BIG_MODEL ?? null
 export const INSTALLER = WINDOWS ? 'install.ps1' : 'install.sh'
 /** Everything the installer adds lives here, apart from the `claude-dive` command. */
 export const BIN = join(homedir(), '.claude-dive/bin')
 /** There while the phone page may be on the network, so a crash can be cleaned up later. */
 export const PHONE_MARK = join(homedir(), '.claude-dive/phone-on')
 
-/** Started for the phone: then the computer may do without a microphone, and hears nothing. */
+/** There when the user switched the phone off himself. Then it stays off, also after a restart. */
+export const PHONE_OFF_MARK = join(homedir(), '.claude-dive/telefoon-uit')
+
+/** Started for the phone: then the computer may do without a microphone. */
 export const FOR_PHONE = WINDOWS && process.argv.includes('--telefoon')
+/** Started again after he had switched the microphone off. */
+export const MUTED_AT_START = process.argv.includes('--stil')
 
 /** The phone was on, or was about to be, in the one that this one replaces. */
 export const phoneWasOn = WINDOWS && existsSync(PHONE_MARK)

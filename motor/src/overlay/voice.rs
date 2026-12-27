@@ -14,6 +14,8 @@ pub(super) struct Voice {
     pub hearing: bool,
     /// Shown in place of "Ready". Empty when the host never sent anything.
     pub caption: String,
+    /// Whether the host asks nothing now. None when it never said so: then there is no button.
+    pub bypass: Option<bool>,
 }
 
 impl Voice {
@@ -22,6 +24,7 @@ impl Voice {
             levels: [0.; WAVES],
             hearing: false,
             caption: String::new(),
+            bypass: None,
         }
     }
 
@@ -44,6 +47,10 @@ impl Voice {
 }
 
 static VOICE: Mutex<Voice> = Mutex::new(Voice::quiet());
+
+pub(crate) fn set_bypass(on: bool) {
+    VOICE.lock().unwrap().bypass = Some(on);
+}
 
 pub(crate) fn set(level: Option<f64>, hearing: Option<bool>, caption: Option<&str>) {
     VOICE.lock().unwrap().update(level, hearing, caption);

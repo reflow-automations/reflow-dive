@@ -3,7 +3,8 @@
  * reach. Tailscale Serve puts it on the user's own private network, with HTTPS.
  *
  * A request has to pass all of these before it can do anything:
- *   1. it comes in through Tailscale, from the user who owns this computer
+ *   1. it comes in through Tailscale, from the user who owns this computer, and from another
+ *      device: a browser on this computer could be worked by Claude
  *   2. it carries the key of a phone that was paired with a code shown on this computer
  *   3. that phone was unlocked with its PIN less than 15 minutes ago
  *   4. it was sent by our own page, not by another website
@@ -146,6 +147,11 @@ const PAGE = {
   '/style.css': ['style.css', 'text/css; charset=utf-8'],
   '/manifest.webmanifest': ['manifest.webmanifest', 'application/manifest+json'],
   '/icon.svg': ['icon.svg', 'image/svg+xml'],
+  '/icon-192.png': ['icon-192.png', 'image/png'],
+  '/icon-512.png': ['icon-512.png', 'image/png'],
+  '/sw.js': ['sw.js', 'text/javascript; charset=utf-8'],
+  '/offline.html': ['offline.html', 'text/html; charset=utf-8'],
+  '/offline.js': ['offline.js', 'text/javascript; charset=utf-8'],
 }
 
 function body(request, limit) {
@@ -168,14 +174,24 @@ function body(request, limit) {
  * Starts the server. `host` is the name the phone uses, `owner` the Tailscale login that may
  * use it. `hooks`: talk(audio, type, about), pressed(), here(press), released(press), wipe(), text(words), answer(id, yes), stop(), lock(),
  * screen(fresh) giving a picture, live(seen) giving the picture of now, view(number) going to
- * another screen, gone() when no phone has said anything for a while.
+ * another screen, bypass(on), gone() when no phone has said anything for a while.
  */
-export function startRemote({ port, host, owner, phones, hooks, folder = new URL('./phone/', import.meta.url), log = () => {}, goneAfter = GONE_AFTER }) {
-  const state = { status: '', heard: '', reply: '', busy: false, review: null, locked: false, drawn: false }
+export function startRemote({ port, host, owner, self = [], phones, hooks, folder = new URL('./phone/', import.meta.url), log = () => {}, goneAfter = GONE_AFTER }) {
+  const state = { status: '', heard: '', reply: '', busy: false, review: null, locked: false, drawn: false, bypass: '' }
   const listeners = new Set()
   let recent = []
   /** A stop also counts for sound that is still coming in. */
   let stops = 0
+  /** That a browser on this computer was refused is said once. */
+  let told = false
+
+  // Tailscale writes this header itself, over whatever the sender put there.
+  const bare = (address) => address?.trim().toLowerCase().replace(/^::ffff:/, '')
+  const mine = new Set(['127.0.0.1', '::1', ...self.map(bare)])
+  const fromHere = (request) => {
+    const from = String(request.headers['x-forwarded-for'] ?? '').split(',').map(bare).filter(Boolean)
+    return !from.length || from.some((address) => mine.has(address))
+  }
 
   const send = (listener) => listener.response.write(`data: ${JSON.stringify(state)}\n\n`)
   const update = (change) => {
@@ -223,6 +239,11 @@ export function startRemote({ port, host, owner, phones, hooks, folder = new URL
     const { pathname } = new URL(request.url, 'http://local')
     // Wrong name: another website pointed at this computer. Wrong login: someone else.
     if (request.headers.host !== host || request.headers['tailscale-user-login'] !== owner) return reply(403)
+    if (fromHere(request)) {
+      if (!told) log(`phone: refused, because it ${request.headers['x-forwarded-for'] ? 'came from this computer itself' : 'did not say where it came from'}`)
+      told = true
+      return reply(403)
+    }
     if (request.method === 'GET' && Object.hasOwn(PAGE, pathname)) {
       const [file, type] = PAGE[pathname]
       response.writeHead(200, { ...HEADERS, 'content-type': type })
@@ -361,6 +382,13 @@ export function startRemote({ port, host, owner, phones, hooks, folder = new URL
       const { screen } = await json()
       if (!Number.isInteger(screen) || screen < 1 || screen > 16) return reply(400)
       return reply((await hooks.view(screen)) ? 200 : 409)
+    }
+    // What it has to become, and not "the other way round": the same press can arrive twice.
+    if (pathname === '/bypass') {
+      const { on } = await json()
+      if (typeof on !== 'boolean') return reply(400)
+      hooks.bypass(on)
+      return reply(200)
     }
     if (pathname === '/lock') {
       await hooks.lock()

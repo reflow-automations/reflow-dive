@@ -4,7 +4,8 @@
 
 import { arrange, notPaused, setTo, waitFor } from './arranging.mjs'
 import { confirmed } from './asking.mjs'
-import { phoneBack } from './bigjob.mjs'
+import { runCommand } from './commandline.mjs'
+import { big, phoneBack } from './bigjob.mjs'
 import { isDrawing, toFraction } from './brief.mjs'
 import { turnStops } from './claude.mjs'
 import { handStep } from './handwork.mjs'
@@ -20,7 +21,7 @@ import { isInField, kindOf, settle } from './settle.mjs'
 import { draw } from './showing.mjs'
 import { mayOpen } from './sites.mjs'
 import { dive, halted, HALTED, inbox, own, pause, story, tell } from './state.mjs'
-import { moreToSay, TalkedOn } from './talking.mjs'
+import { moreToSay, Spoken, TalkedOn, wordsWait } from './talking.mjs'
 import { lastFront, noteTyped, typeStep } from './typing.mjs'
 import * as win from './windows.mjs'
 import { WINDOWS } from './windows.mjs'
@@ -84,6 +85,7 @@ export async function runStep(step) {
   }
   if (WINDOWS && isDrawing(step)) return draw(step)
   if (WINDOWS && (step.screen || step.move_to_screen)) return otherScreen(step.screen ?? step.move_to_screen, Boolean(step.move_to_screen))
+  if (WINDOWS && step.run_command) return runCommand(step.run_command)
   if (step.type !== undefined || step.keys) return typeStep(step)
   if (WINDOWS && step.open_app) return openApp(step.open_app)
   if (WINDOWS && step.open_url) return openPage(step.open_url, own.allows(step.open_url) || mayOpen(step.open_url, dive.working, own.read().lines) ? null : risk.linkNeeds(step.open_url))
@@ -193,12 +195,23 @@ function isProven(step, { change, titled, other }, landed, pressedOn) {
   return Boolean(step.window || step.screen || step.move_to_screen || step.sound || step.minimize || step.arrange || step.set || step.wait_for || (isDrawing(step) && !step.look_closer))
 }
 
+/** With this many steps left a small job is done sooner than Claude can look at new words. */
+const FEW = 3
+
 /** DeskDive's number of pauses while a list runs. What was said in that time cannot lift a later one. */
 export let listOf = null
 
 async function runList(steps, from, raw, { quiet = false, last = false } = {}) {
   const answer = (text, image, more) => ({ content: [{ type: 'text', text }, ...(image ? [image] : [])], done, ...more })
   let done = 0
+  // What he says goes before the steps that are left. Claude gets his words, and decides about those.
+  const brokenOff = async () => {
+    listOf = null
+    const left = raw.slice(done).map((step) => (step.click || step.scroll || step.drag || step.paint ? `${Object.keys(step)[0]} on a spot: look in the new picture where it is now` : step))
+    log(`broken off after ${done} of ${steps.length}: he said something`)
+    const screen = await currentScreen()
+    return answer(`${done} of ${steps.length} steps done. The user said something, so the rest was not done yet: ${JSON.stringify(left)}. His words come right after this. Do what they ask. When they are not about this or change nothing, do the rest now. ${readOut.length ? `\n${readOut.join('\n')}\n` : ''}${describe(screen)}`, screen.image, { broken: true })
+  }
   dive.running = from
   dive.askedYes = false
   dive.otherThing = false
@@ -212,8 +225,10 @@ async function runList(steps, from, raw, { quiet = false, last = false } = {}) {
     let before = null
     const final = steps.findLastIndex((one) => !one.wait_ms)
     let landed = null
+    let sent = false
     for (const step of steps) {
       if (halted()) return answer(`${HALTED}. ${done} of ${steps.length} steps were done.`)
+      if (WINDOWS && !quiet && done && (big() || steps.length - done > FEW) && wordsWait()) return await brokenOff()
       if ((await phoneBack()) > 3000) {
         if (halted()) return answer(`${HALTED}. ${done} of ${steps.length} steps were done.`)
         const screen = await currentScreen()
@@ -224,11 +239,12 @@ async function runList(steps, from, raw, { quiet = false, last = false } = {}) {
       if (WINDOWS && done === final && kindOf(step) !== 'silent') before = await quickLook(true)
       const boxed = dive.draft
       let { info: result } = await runStep(step)
-      if (result.status === 'reviewing') ({ info: result } = await confirmed(result.review_id, result.ask ?? describeStep(step), result.where))
+      if (result.status === 'reviewing') ({ info: result } = await confirmed(result.review_id, result.ask ?? describeStep(step), result.where, result.ask === undefined))
       if (!['executed', 'verified'].includes(result.status)) {
         log(`step ${done + 1} did not run: ${JSON.stringify(result).slice(0, 300)}`)
         return answer(`Step ${done + 1} did not run: ${JSON.stringify(result)}`)
       }
+      sent = Boolean(result.sent)
       done++
       story.mark('acted')
       noteTyped(step)
@@ -240,7 +256,7 @@ async function runList(steps, from, raw, { quiet = false, last = false } = {}) {
       // Claude Code is a part of the Claude app, behind an option in its window.
       if (step.open_app && opening?.app.option) await runStep({ click_name: { name: opening.app.option, kind: 'option' } })
       // In a session of Claude Code the program has read the text back already.
-      if (WINDOWS && step.type !== undefined) landed = dive.draft && dive.draft !== boxed ? 'whole' : risk.inSheet(lastFront) && /[\t\r\n]/.test(step.type) ? null : await typedThere(step.type)
+      if (WINDOWS && step.type !== undefined) landed = result.sent || (dive.draft && dive.draft !== boxed) ? 'whole' : risk.inSheet(lastFront) && /[\t\r\n]/.test(step.type) ? null : await typedThere(step.type)
       // Enter after a text that did not arrive would send whatever was there before.
       if (landed === false && done < steps.length) throw new Error('the text is NOT in the field, so the steps after it were not done')
       // A shortcut such as Cmd+N needs a moment before the next key arrives.
@@ -270,10 +286,11 @@ async function runList(steps, from, raw, { quiet = false, last = false } = {}) {
     const screen = await settledScreen(kind, before)
     story.mark('still', true)
     const covered = typeof dive.otherThing === 'string' ? ` ${dive.otherThing}` : ''
-    const typedLine = step?.type === undefined || landed === null ? '' : landed ? ' The text is in the field.' : ' The text is NOT in the field.'
+    const typedLine = sent ? ' The text was sent.' : step?.type === undefined || landed === null ? '' : landed ? ' The text is in the field.' : ' The text is NOT in the field.'
     return answer(`${done} of ${steps.length} steps done.${typedLine}${screen.line ? ` ${screen.line}` : ''}${covered}${readOut.length ? `\n${readOut.join('\n')}\n` : ''} ${describe(screen)}`, screen.image, { change: screen.change, proven: false })
   } catch (error) {
     listOf = null
+    if (error instanceof Spoken) return brokenOff()
     if (error instanceof TalkedOn) {
       log(`step ${done + 1} waits: ${error.message}`)
       // Only what comes from the user himself counts as his words, and not a text in a result.
