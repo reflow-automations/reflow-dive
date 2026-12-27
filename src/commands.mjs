@@ -5,10 +5,12 @@
 import process from 'node:process'
 import { afterNo, approve, asking, isAboutDraft, NOT_CONFIRMED, refuse, review, saidAfterQuestion, sendDraft, showDraft } from './asking.mjs'
 import { bar, muted, setMuted } from './bar.mjs'
-import { asides, big, onTheSide, passed } from './bigjob.mjs'
+import { asides, big, looksBig, onTheSide, passed } from './bigjob.mjs'
 import { bypassOn, sayBypass, setBypass } from './bypass.mjs'
 import { toFraction } from './brief.mjs'
-import { given, handed, session, showReply, turn, wake } from './claude.mjs'
+import { handed, onlyDropped, session, showReply, turn, turnNumber, wake } from './claude.mjs'
+import { isApp, resolveApp } from './apps.mjs'
+import * as guess from './guess.mjs'
 import * as dutch from './dutch.mjs'
 import { t } from './dutch.mjs'
 import { letGo } from './handwork.mjs'
@@ -31,10 +33,28 @@ import { WINDOWS } from './windows.mjs'
 import { approves, isStop, meansGo } from './words.mjs'
 
 /** Queues a command for Claude. */
-function send(command) {
+export function send(command) {
   inbox.push(command)
   refresh()
   wake?.()
+}
+
+/** Breaks Claude off. `broken`: for something else that he said, so its last words are for nobody. */
+export async function interruptClaude({ broken = false, stopped = false } = {}) {
+  dive.interrupted = true
+  dive.brokenOff = broken
+  dive.stoppedJob = stopped
+  // The next command waits for the result of this one. When that does not come, ask again:
+  // ending it by the clock would mix up the two.
+  const mine = turnNumber
+  let tries = 0
+  const again = setInterval(() => {
+    if (!handed || turnNumber !== mine) return clearInterval(again)
+    if (++tries > 10) fail(t('Claude Code no longer answers. Start Reflow Dive again.', 'Claude Code reageert niet meer. Start Reflow Dive opnieuw.'))
+    void session.interrupt().catch(() => {})
+  }, 3000)
+  const receipt = await session.interrupt().catch(() => null)
+  if (receipt?.still_queued?.some((id) => passed.has(id))) dive.ghosts = 1
 }
 
 /** Ends everything that is going on, now. */
@@ -43,6 +63,10 @@ export let stoppedAt = 0
 export async function stopAll(at = Date.now(), quiet = false) {
   // First of all: a button that is held down comes up.
   letGo()
+  // Something that Claude had begun early was never his command, so "ga door" is not about it.
+  const early = guess.cancel()
+  // Only this one is broken off, and not one that begins while the motor stops.
+  const stopped = handed ? turnNumber : null
   // A correction is about one command. The others that were waiting are told to Claude.
   const waiting = quiet ? inbox.map(({ text }) => `"${text}"`) : []
   if (waiting.length) newsForNow(`These commands were still waiting and were not started: ${waiting.join(', ')}. What he says now can be about one of them. Do what still holds as well`)
@@ -64,22 +88,8 @@ export async function stopAll(at = Date.now(), quiet = false) {
   const { error } = await rpc('deskdive/pause', {})
   if (error) say(`  Could not pause: ${error.message}`)
   if (dive.draft) dive.draft.asked = false
-  if (handed) {
-    dive.interrupted = true
-    dive.brokenOff = quiet
-    dive.stoppedJob = !quiet
-    // The next command waits for the result of this one. When that does not come, ask again:
-    // ending it by the clock would mix up the two.
-    const mine = given
-    let tries = 0
-    const again = setInterval(() => {
-      if (!handed || given !== mine) return clearInterval(again)
-      if (++tries > 10) fail(t('Claude Code no longer answers. Start Reflow Dive again.', 'Claude Code reageert niet meer. Start Reflow Dive opnieuw.'))
-      void session.interrupt().catch(() => {})
-    }, 3000)
-    const receipt = await session.interrupt().catch(() => null)
-    if (receipt?.still_queued?.some((id) => passed.has(id))) dive.ghosts = 1
-  } else if (!quiet) say(t('  Paused. Say go to carry on.', '  Gepauzeerd. Zeg ga door.'))
+  if (handed && stopped === turnNumber) await interruptClaude({ broken: quiet || early, stopped: !quiet && !early })
+  else if (!quiet) say(t('  Paused. Say go to carry on.', '  Gepauzeerd. Zeg ga door.'))
   tell(quiet ? { review: null } : { review: null, status: 'Gestopt', reply: 'Gestopt. Zeg ga door om verder te gaan.' })
 }
 
@@ -106,7 +116,30 @@ function learned({ refused, forget, ...line }) {
  * it: a whole story in one press is one thing, also when a question opens halfway.
  */
 let heardPress = {}
-export async function handle(text, { from = 'pc', mine = dive.stops, saidAt = Date.now(), during = null, press = '', pressedAt = saidAt, ended = Date.now(), sure = 0, registered = () => {} } = {}) {
+/**
+ * Whether these words can only be an ordinary command for Claude. It asks the same questions as
+ * handle(), in one go: what one of them knows is never given to Claude early.
+ */
+export function plainForClaude(text) {
+  if (text.trim().split(/\s+/).length < 2 || /(?:\.\.\.|…|,)\s*$/.test(text)) return false
+  if (dutch.isNoise(text) || isStop(text) || approves(text) || meansGo(text)) return false
+  const own = [dutch.onlyPause, dutch.bypassWord, dutch.stopsJob, dutch.aboutItself, dutch.phoneWord, dutch.grants, dutch.asksProgress, dutch.reports, dutch.corrects, dutch.meansNo, dutch.nearlyYes, dutch.halfSentence, dutch.waitsForText, dutch.afterwards, dutch.isRemark, aboutUsage, looksBig]
+  return !own.some((is) => is(text)) && !lesson(text, [...onScreen(), ...startMenu.map(({ name }) => name)]) && !quickSteps(text, aboutNow())
+}
+
+export async function handle(text, { from = 'pc', mine = dive.stops, saidAt = Date.now(), during = null, press = '', pressedAt = saidAt, ended = Date.now(), sure = 0, key, registered = () => {} } = {}) {
+  // A stop waits for nothing, and takes along what was begun early.
+  if (guess.guessing() && !(text && isStop(text))) {
+    if (await guess.settle(text, { key, from, sure })) {
+      say(`${from === 'phone' ? t('phone', 'telefoon') : ''}> ${text}`)
+      dive.heard = `"${text}"`
+      justTaught = false
+      tell({ heard: text, reply: '' })
+      bar.show(dive.heard, 30_000)
+      hideAnswer()
+      return registered()
+    }
+  }
   if (!text) return
   say(`${from === 'phone' ? t('phone', 'telefoon') : ''}> ${text}`)
   dive.heard = `"${text}"`
@@ -166,7 +199,7 @@ export async function handle(text, { from = 'pc', mine = dive.stops, saidAt = Da
     return phoneWord(phone)
   }
   if (review === null && dive.lastAsk && Date.now() - dive.lastAsk.at < 180_000 && dutch.grants(text)) dive.granted = { what: dive.lastAsk.what, place: dive.lastAsk.place, until: Date.now() + 60_000 }
-  if (dive.busy && review === null && !dutch.waitsForText(dive.working) && dutch.asksProgress(text)) {
+  if (dive.busy && !onlyDropped() && review === null && !dutch.waitsForText(dive.working) && dutch.asksProgress(text)) {
     const reply = big()?.where() ?? `Ik ben bezig met "${dive.working}".`
     say(`  ${reply}`)
     bar.show(big()?.progress() || reply, 8000)
@@ -225,6 +258,8 @@ export async function handle(text, { from = 'pc', mine = dive.stops, saidAt = Da
     void showAnswer(reply).catch(() => {})
     return refresh({ reply })
   }
+  // "Oke, duidelijk": nothing to do, and nothing that waits for an answer.
+  if (WINDOWS && dutch.isRemark(text) && !expectsText && !dive.lastReply.includes('?') && !dive.busy && review === null && !dive.draft && !dive.stoppedJob && !(dive.job && !dive.job.ended)) return refresh({ reply: '' })
   justTaught = false
   const entry = story.heard(text, from, ended)
   if ((dutch.corrects(text) || (dutch.meansNo(text) && dutch.onlyNo(text))) && review === null && !dive.draft?.asked) {
@@ -299,7 +334,7 @@ export async function handle(text, { from = 'pc', mine = dive.stops, saidAt = Da
     command.later = dutch.afterwards(text)
     tell({ reply: command.later ? 'Dat doe ik hierna.' : 'Dat neem ik mee.' })
     bar.show(`${command.later ? 'Hierna' : 'Gehoord'}: ${text}`, 8000)
-  } else if (dive.busy) {
+  } else if (dive.busy && !dive.brokenOff) {
     // At once, because the step that runs can take a while.
     tell({ reply: 'Gehoord. Ik kijk er zo naar.' })
     bar.show(`Gehoord: ${text}`, 8000)
@@ -307,7 +342,7 @@ export async function handle(text, { from = 'pc', mine = dive.stops, saidAt = Da
   send(command)
 }
 
-export const aboutNow = () => ({ apps: startMenu, own: own.read().lines, others: onScreen(), items: namesNow, last: dive.lastQuick && Date.now() - dive.lastQuick.at < 60_000 ? dive.lastQuick : null })
+export const aboutNow = () => ({ apps: startMenu, own: own.read().lines, others: onScreen(), items: namesNow, drawn: canvas.items.map(({ kind }) => kind), alone: !dive.busy && Date.now() - (story.done.at(-1)?.ended ?? 0) > 5000, last: dive.lastQuick && Date.now() - dive.lastQuick.at < 60_000 ? dive.lastQuick : null })
 
 /**
  * Does a simple command at once, without Claude. False when it is not one, true when it was
@@ -348,6 +383,13 @@ export async function quickly(command, queued = false) {
     const bounds = window?.info.active_window?.bounds
     const middle = bounds && toFraction({ x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 }, window.info)
     const list = steps.map((step) => (step.scroll && middle ? { scroll: { ...step.scroll, ...middle } } : step))
+    for (const [i, step] of list.entries()) {
+      if (!step.close) continue
+      // Exactly one window of that program. A browser takes all its tabs along, so Claude looks at that.
+      const open = ((await askAx('windows'))?.open ?? []).filter((one) => isApp({ ...one, window: one.title }, resolveApp(step.close, startMenu, own.read().lines)))
+      if (open.length !== 1 || risk.BROWSER.test(open[0].process ?? '')) return false
+      list[i] = { arrange: { to: 'close', of: open[0] } }
+    }
     const { content, change, other, done } = await runSteps({ steps: list, quiet: true }, mine)
     unseen = change === false
     if (other !== undefined && !['open_app', 'open_url', 'screen', 'window', 'minimize'].some((kind) => steps.at(-1)[kind])) cameUp = other

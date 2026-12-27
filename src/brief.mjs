@@ -236,6 +236,8 @@ export function chooseItems(items, said = '', most = 160) {
 
 const cut = (text, most) => (text.length > most ? `${text.slice(0, most - 1)}…` : text)
 
+/** He asks for a drawing. Thinking long before the first line makes it no better: seeing it does. */
+export const DRAWS = /(?<!\b(?:de|het|een|elke|welke|deze|die|dat|geen|over|van|te|moeten|wil|laten) )\b(?:teken|tekenen|schilder|schilderen|schets|schetsen)\b(?! je\b)(?!.*\b(?:contract|offertes?|overeenkomst|formulier|mail)\b)(?<!\b(?:contract|offertes?|overeenkomst|formulier)\b.*)|\bmaak\b.*\b(?:tekening|schets) (?:van|met)\b/i
 /**
  * What works in a program and cannot be seen on it. Only sent when that program is in front or
  * the user names it: a hint about something else only distracts.
@@ -245,6 +247,7 @@ const TIPS = [
   [/\b(?:agenda|google (?:calendar|agenda)|calendar)\b/i, 'Google Calendar: open_url https://calendar.google.com/calendar/render?action=TEMPLATE&text=TITLE&dates=20270131T100000/20270131T110000 shows a new event, filled in. The user saves it himself or says so. Add &details= or &location= when he gives them.'],
   [/\bgmail\b|\bmail\.google\b/i, 'Gmail: open_url https://mail.google.com/mail/?view=cm&fs=1&to=ADDRESS&su=SUBJECT&body=TEXT shows a new mail, filled in and not sent. In the To field press Tab after a name, not Enter.'],
   [/\byou ?tube\b/i, 'YouTube: open_url https://www.youtube.com/results?search_query=WORDS searches at once.'],
+  [DRAWS, 'A drawing: do not work it all out first. Draw the big shapes in your first call, right away, and add the details in the calls after it, where you see what is there.', 'said'],
   [/\b(?:zoek .*(?:google|internet|web)|googel|google naar)\b/i, 'Searching the web: open_url https://www.google.com/search?q=WORDS.', 'said'],
 ]
 export const tipsFor = (said, front) => TIPS.filter(([pattern, , only]) => pattern.test(only ? said : `${said} | ${front}`)).slice(0, 2).map(([, tip]) => tip)

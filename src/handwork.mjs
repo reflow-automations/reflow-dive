@@ -85,13 +85,21 @@ function blockPress(spots, done) {
   }
 }
 
+/**
+ * Draws. `part`: these are the first strokes of a step that is still being written. They stay in one
+ * window, `into`, and when there is something to ask, nothing is drawn until all of it is there.
+ */
 async function paint(step, bounds) {
+  const { part = false, into } = step.paint
   const acts = actsFor(step, bounds)
   const spots = (await askAx('spots', { at: pressesOf(acts) }))?.spots ?? pressesOf(acts).map(() => null)
   const hold = step.paint.hold ?? []
   const ask = paintNeeds(spots, { hold, shell: win.shellReason, front: hold.length ? await askAx('focus') : null })
   blockPress(spots, 'drawn')
-  return byHands(acts, { ask, over: spots[0]?.hwnd, within: area(bounds) })
+  if (part && ask) return { info: { status: 'whole' } }
+  if (into !== undefined && spots.some((spot) => spot && spot.hwnd !== into)) throw new Error('BLOCKED: this stroke starts in another window than the first one. It was not drawn')
+  const over = into ?? spots[0]?.hwnd
+  return { ...(await byHands(acts, { ask, over, within: area(bounds) })), into: over }
 }
 
 /** A place of a drag, on the screen: by name or by position. */

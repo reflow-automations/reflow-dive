@@ -688,6 +688,62 @@ function waves() {
   frame()
 }
 
+// -- on the home screen ------------------------------------------------------------
+
+/** The browser's own question, kept until the user presses the button for it. */
+let offer = null
+/** Opened from the home screen already, so there is nothing to add. */
+const installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true
+const isApp = () => installed || localStorage.getItem('installed') === 'yes'
+/** Never gone: whoever does not see an icon has to be able to find out where it is. */
+function showInstall() {
+  $('install').hidden = false
+  $('install').textContent = isApp() ? 'Waar is de app?' : 'Zet op beginscherm'
+}
+addEventListener('beforeinstallprompt', (event) => {
+  event.preventDefault()
+  offer = event
+  // It is only offered when the app is not there, so it was taken off again.
+  localStorage.removeItem('installed')
+  showInstall()
+})
+addEventListener('appinstalled', () => {
+  offer = null
+  localStorage.setItem('installed', 'yes')
+  showInstall()
+  note('Reflow Dive staat op je beginscherm')
+})
+$('install').addEventListener('click', () => {
+  menu(false)
+  // It can be asked once. After a no, the browser itself decides when it may be asked again.
+  const now = offer
+  offer = null
+  if (now) return void now.prompt().catch(() => how())
+  how()
+})
+/** When the browser does not offer it: how to do it by hand. */
+function how() {
+  const apple = /iPhone|iPad/.test(navigator.userAgent)
+  const there = isApp()
+  $('howTitle').textContent = there ? 'Dive staat al als app op je telefoon' : 'Zet Reflow Dive op je beginscherm'
+  $('howFound').hidden = !there
+  $('howApple').hidden = there || !apple
+  $('howAndroid').hidden = there || apple
+  document.documentElement.classList.toggle('swipe', !there && !apple)
+  $('how').showModal()
+}
+$('howClose').addEventListener('click', () => $('how').close())
+showInstall()
+
+/** A page that stays open for days would never get what is new. Not while he says or types something. */
+const pageNow = () => Promise.all(['/', '/app.js', '/style.css'].map(async (path) => { const reply = await fetch(path); if (!reply.ok) throw new Error(path); return reply.text() })).then((parts) => parts.join(), () => null)
+const pageThen = pageNow()
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden) return
+  const [was, now] = await Promise.all([pageThen, pageNow()])
+  if (was && now && was !== now && !holding && !last.busy && !last.review && stopSent && ![...document.querySelectorAll('main:not([hidden]) input')].some((box) => box.value)) location.reload()
+})
+
 start()
 // So the app says what is wrong when the computer is off.
 navigator.serviceWorker?.register('/sw.js').catch(() => {})

@@ -77,10 +77,10 @@ export async function quickLook(mark = false) {
 /** No browser was in front when a link was opened, so it can still have to start. */
 export const patient = (before) => !risk.BROWSER.test(before?.process ?? '')
 
-/** Waits for what the last step does, and then takes the picture and the names together. */
-export async function settledScreen(kind = 'press', before = null) {
+/** Waits for what the last step does, and then takes the picture and the names together. `seen` when that was waited for already. */
+export async function settledScreen(kind = 'press', before = null, seen = null) {
   if (WINDOWS) {
-    const effect = await settle(kind, before, { look: quickLook, pause, halted, patient: patient(before) })
+    const effect = seen ?? await settle(kind, before, { look: quickLook, pause, halted, patient: patient(before) })
     return { ...(await currentScreen()), ...effect }
   }
   const giveUp = Date.now() + 800
@@ -103,6 +103,8 @@ export async function settledScreen(kind = 'press', before = null) {
 
 /** The picture, the names and the open windows of now, without telling anybody. */
 async function look() {
+  // While the display is off, a picture shows what was there before.
+  if (WINDOWS) await askAx('wake')
   const [screen, list, front, windows] = await Promise.all([observeFront(), askAx('list'), WINDOWS ? askAx('focus') : null, WINDOWS ? askAx('windows') : null])
   // A busy program can be late once.
   const names = list?.items ? list : await askAx('list')

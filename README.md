@@ -68,7 +68,9 @@ no hash of ours, and Claude Code does update itself.
 3. Talk. **"Stop"** stops it. Say something else, and it leaves the steps that are left and listens to that first. Touching the mouse pauses it. Ctrl+Alt+M turns the microphone on or off, and "start
    jezelf opnieuw" starts it afresh.
 
-A video card from NVIDIA makes the listening much better: run `videokaart.ps1`. To start with Windows,
+A video card from NVIDIA makes the listening much better: run `videokaart.ps1`. With a second, quick speech model
+Claude can also begin while you take a breath. The script downloads nothing: it uses the models that are on your PC
+already (`faster-whisper-large-v3` and `faster-whisper-large-v3-turbo`), and says so when one is missing. To start with Windows,
 run `autostart.ps1`, and `autostart.ps1 -Uit` to undo that.
 
 ## What goes where
@@ -76,6 +78,9 @@ run `autostart.ps1`, and `autostart.ps1 -Uit` to undo that.
 - Speech becomes text on your own PC. The sound is not sent anywhere.
 - What you said, **pictures of your screen**, names of buttons and titles of open windows go to Claude,
   with each command. Close what is private first.
+- To be quick, Claude can get your words in a short pause, before you have finished the sentence. It does nothing with them
+  until the sentence is over, apart from bringing a program to the front that you asked for. When you go on talking, it starts again with the whole sentence, and
+  that uses a little more of your plan.
 - It keeps no conversations. A log of its steps is in `~\.claude-dive\log.txt`, on your PC only. The
   text that it types can be in there too.
 

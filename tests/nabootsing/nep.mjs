@@ -41,7 +41,9 @@ export const startWhisper = () => {}
 export const whisperHasTime = () => false
 export const whisperReady = () => true
 export const whisperUnavailable = () => false
-export const whisperTranscribe = (audio) => new Promise((resolve) => setTimeout(() => resolve({ text: audio.text, sure: audio.sure ?? 0 }), audio.ms ?? 330))
+export const whisperTranscribe = (audio) => new Promise((resolve) => setTimeout(() => resolve({ text: audio.text ?? globalThis.HEARS(), sure: audio.sure ?? 0 }), audio.ms ?? 330))
+export const quickHasTime = () => Boolean(globalThis.QUICK)
+export const quickTranscribe = (audio) => globalThis.QUICK(audio)
 // windows.mjs
 export const runningPrograms = () => []
 export const startMenu = async () => globalThis.FAKE_APPS

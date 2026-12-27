@@ -1,6 +1,7 @@
 // Run with: node --test tests/
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import * as brief from '../src/brief.mjs'
 import { chooseItems, describe, hintsFor, PROMPT, STEP, tipsFor, today } from '../src/brief.mjs'
 
 const info = { width: 1440, height: 810, bounds: { x: 0, y: 0, width: 1920, height: 1080 }, active_window: { app: 'x', title: 'Inbox' }, monitors: [] }
@@ -55,4 +56,9 @@ test('the steps, and scrolling in words', () => {
   for (const step of [{ window: 2 }, { read: {} }, { read: { name: 'x' } }, { sound: { what: 'louder', times: 3 } }, { minimize: true }, { scroll: { x: 5, y: 5, direction: 'down' } }]) assert.ok(STEP.safeParse(step).success, JSON.stringify(step))
   for (const step of [{ scroll: { x: 5, y: 5, amount: -5 } }, { sound: { what: 'hard' } }, { window: 0 }, { read: { name: '' } }, { remember: 'x' }]) assert.ok(!STEP.safeParse(step).success, JSON.stringify(step))
   assert.match(PROMPT, /NOTHING\s+CHANGED/)
+})
+
+test('a drawing is asked for, and not a painter or a signature', () => {
+  for (const text of ['Teken een huisje', 'Kun je een kasteel tekenen', 'Maak een tekening van een hond', 'Schets een plattegrond']) assert.ok(brief.DRAWS.test(text), text)
+  for (const text of ['Maak een overzicht van alle offertes die klanten nog moeten tekenen', 'Zoek uit welke schilder de beste reviews heeft', 'Typ een tekst van honderd tekens', 'Open de tekenfilm', 'Vul het formulier in en teken het onderaan', 'Verwijder de tekening']) assert.ok(!brief.DRAWS.test(text), text)
 })

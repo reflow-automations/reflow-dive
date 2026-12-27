@@ -31,9 +31,10 @@ async function windowOf(number) {
 }
 
 /** Puts a window in its place, or closes it. Closing only asks the program: it can ask to save. */
-export async function arrange({ window: number, to }) {
+export async function arrange({ window: number, to, of = null }) {
   await notPaused()
-  const wanted = await windowOf(number)
+  // `of` is a window that the program looked up by itself.
+  const wanted = of ? { ...of, hwnd: of.id, window: of.title } : await windowOf(number)
   if (!wanted?.hwnd) throw new Error('there is no window in front')
   if (to === 'close' || to === 'kill') {
     // Reflow Dive itself can run in such a window, and then the phone cannot reach the PC any more.

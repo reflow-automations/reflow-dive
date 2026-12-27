@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { quickSteps } from '../src/quick.mjs'
+import { firstPart, harmless, quickSteps } from '../src/quick.mjs'
 
 const apps = ['Slack', 'Notepad', 'Google Chrome', 'Claude', 'File Explorer', 'Calculator', 'WhatsApp', 'Discord'].map((name) => ({ name, id: name }))
 const quick = (text, about = {}) => {
@@ -111,7 +111,7 @@ test('two simple commands in one sentence', () => {
 })
 
 test('anything more goes to Claude', () => {
-  const more = ['Open de mail van Jan', 'Open Slackbot', 'Open', 'Is Slack open?', 'Verwijder de map', 'Scroll naar het hoofdstuk over beveiliging', 'Stuur Jan een bericht', 'Open Excel', 'Open de laatste mail', 'Sluit Slack', 'Sluit dit venster', 'Sluit alles', 'Sluit alle tabbladen', 'Ga terug naar de vorige versie', 'Ga terug naar de chat met Berry', 'Kopieer de tekst uit de mail', 'Kopieer dit en plak het in Slack', 'Plak dat in Slack', 'Bewaar de foto in downloads', 'Zoek op YouTube naar n8n en speel de eerste af', 'Zet de vergadering op morgen', 'Zet het geluid van Slack uit', 'Hoe zet ik het geluid uit?', 'Wat is het volgende nummer?', 'Zachter schrijven', 'Typ harder', 'Typ geluid uit', 'Maak het groter', 'Groter', 'Stop', 'Wacht even', 'Ja', 'Nee', 'Nee, terug', 'Kun je mij horen?', 'Kan je dit samenvatten?', 'Wil je Berry antwoorden?', 'Pak de tweede', 'Pak die foto', 'Toon de foto', 'Ga naar het tabblad van Vercel', 'Ga naar de laatste mail', 'Ga naar beneden in de lijst en klik op Jan', 'Start de video', 'Start een nieuwe chat in Claude Code', 'Nieuwe mail', 'Nieuw document', 'Nieuwe notitie', 'Vernieuw het wachtwoord', 'Minimaliseer Slack', 'Vergrendel de deur', 'Selecteer alles en maak het vet', 'Terug naar Slack', 'Microfoon testen', 'Luister naar de opname', 'Speel de opname van Jan af', 'Volgende', 'Vorige', 'Nog een mail', 'Nog een keer proberen met Berry', 'Open Slack niet', 'Niet scrollen']
+  const more = ['Open de mail van Jan', 'Open Slackbot', 'Open', 'Is Slack open?', 'Verwijder de map', 'Scroll naar het hoofdstuk over beveiliging', 'Stuur Jan een bericht', 'Open Excel', 'Open de laatste mail', 'Sluit dit venster', 'Sluit alles', 'Sluit alle tabbladen', 'Ga terug naar de vorige versie', 'Ga terug naar de chat met Berry', 'Kopieer de tekst uit de mail', 'Kopieer dit en plak het in Slack', 'Plak dat in Slack', 'Bewaar de foto in downloads', 'Zoek op YouTube naar n8n en speel de eerste af', 'Zet de vergadering op morgen', 'Zet het geluid van Slack uit', 'Hoe zet ik het geluid uit?', 'Wat is het volgende nummer?', 'Zachter schrijven', 'Typ harder', 'Typ geluid uit', 'Maak het groter', 'Groter', 'Stop', 'Wacht even', 'Ja', 'Nee', 'Nee, terug', 'Kun je mij horen?', 'Kan je dit samenvatten?', 'Wil je Berry antwoorden?', 'Pak de tweede', 'Pak die foto', 'Toon de foto', 'Ga naar het tabblad van Vercel', 'Ga naar de laatste mail', 'Ga naar beneden in de lijst en klik op Jan', 'Start de video', 'Start een nieuwe chat in Claude Code', 'Nieuwe mail', 'Nieuw document', 'Nieuwe notitie', 'Vernieuw het wachtwoord', 'Minimaliseer Slack', 'Vergrendel de deur', 'Selecteer alles en maak het vet', 'Terug naar Slack', 'Microfoon testen', 'Luister naar de opname', 'Speel de opname van Jan af', 'Volgende', 'Vorige', 'Nog een mail', 'Nog een keer proberen met Berry', 'Open Slack niet', 'Niet scrollen']
   for (const text of more) assert.equal(quick(text), null, text)
 })
 
@@ -123,4 +123,59 @@ test('single keys, zooming and a full window go at once', () => {
   assert.deepEqual(step('Maximaliseer dit venster'), { arrange: { to: 'full' } })
   assert.equal(quickSteps('Zoom in op het gezicht van de man links'), null)
   assert.equal(quickSteps('Druk op enter'), null)
+})
+
+test('a program is closed by its own name, and nothing else is', () => {
+  const more = [...apps, { name: 'Paint', id: 'p' }]
+  for (const said of ['Sluit Paint af.', 'Sluit Paint maar', 'Kun je Paint sluiten?', 'Oké, sluit Paint']) assert.deepEqual(quick(said, { apps: more }), [{ close: 'Paint' }], said)
+  assert.deepEqual(quick('Sluit Paint af en open WhatsApp.', { apps: more }), [{ close: 'Paint' }, { open_app: 'WhatsApp' }])
+  for (const said of ['Sluit de bestelling af', 'Sluit de lening af', 'Sluit alles', 'Sluit de pc af', 'Sluit Paint en niet opslaan', 'Sluit de deur', 'Sluit af', 'Sluit Paint niet']) assert.equal(quick(said, { apps: more }), null, said)
+  assert.equal(quick('Sluit Paint', { apps: more, items: [{ name: 'Paint', kind: 'tab' }] }), null)
+})
+
+test('a slider with that name goes to that number', () => {
+  const items = ['Stemming', 'Energie', 'Budget', 'Volume'].map((name) => ({ name, kind: 'slider' })).concat({ name: 'Aantal', kind: 'field' })
+  for (const [said, name, to] of [['Stemming op 6', 'Stemming', 6], ['Energie ook op zes.', 'Energie', 6], ['Zet de stemming op tien', 'Stemming', 10], ['Zet energie op 40 procent', 'Energie', 40]]) assert.deepEqual(quick(said, { items }), [{ set: { name, kind: 'slider', to } }], said)
+  for (const said of ['Stemming op zes?', 'Zet budget op 50', 'Zet aantal op 3', 'Zet de timer op tien', 'Zet stemming op gemiddeld', 'Zet de stemming op -5', 'Zet de stemming op een']) assert.equal(quick(said, { items }), null, said)
+  assert.equal(quick('Stemming op 6', { items: [...items, { name: 'Stemming', kind: 'slider' }] }), null)
+})
+
+test('a tab or a chat with that name, when only one fits', () => {
+  const items = [{ name: 'Facturen - Kasboek', kind: 'tab' }, { name: 'Klanten - Kasboek', kind: 'tab' }, { name: 'Berry Visser 11:32 Tot morgen', kind: 'row' }, { name: 'Berry van Dam 10:01 Ok', kind: 'row' }]
+  assert.deepEqual(quick('Ga naar het tabblad met de facturen', { items }), [{ click_name: { name: 'Facturen - Kasboek', kind: 'tab' } }])
+  assert.equal(quick('Ga naar het tabblad kasboek', { items }), null)
+  assert.deepEqual(quick('Open het gesprek met Berry Visser', { items }), [{ click_name: { name: 'Berry Visser 11:32 Tot morgen', kind: 'row' } }])
+  for (const said of ['Open het gesprek met Berry', 'Open het gesprek met Barry Visser', 'Sluit het gesprek met Berry Visser']) assert.equal(quick(said, { items }), null, said)
+})
+
+test('what is drawn on the screen, by any name, and only when something is', () => {
+  for (const said of ['Haal de cirkel weg', 'Verwijder nou die teksten maar.', 'Wis de pijlen van het scherm', 'Verwijder die tekst']) {
+    assert.deepEqual(quick(said, { drawn: ['circle', 'text', 'arrow'] }), [{ clear_drawings: true }], said)
+    assert.equal(quick(said), null, said)
+  }
+  for (const said of ['Verwijder de tekst in het document', 'Verwijder de eerste alinea', 'Verwijder alles']) assert.equal(quick(said, { drawn: ['circle', 'text', 'arrow'] }), null, said)
+  // Only a circle is drawn, so the text is something else.
+  assert.equal(quick('Verwijder de tekst', { drawn: ['circle'] }), null)
+})
+
+test('only the name of a program', () => {
+  assert.deepEqual(quick('WhatsApp.'), [{ open_app: 'WhatsApp' }])
+  assert.deepEqual(quick('Discord app'), [{ open_app: 'Discord' }])
+  for (const said of ['Claude', 'Slaak', 'Instellingen', 'Berry']) assert.equal(quick(said, { apps: [...apps, { name: 'Instellingen', id: 'i' }] }), null, said)
+  assert.equal(quick('WhatsApp', { others: ['WhatsApp'] }), null)
+  // Right after "sluit" it is the end of that sentence.
+  assert.equal(quick('WhatsApp', { alone: false }), null)
+})
+
+test('the first part of a sentence can open a program already', () => {
+  const first = (text) => firstPart(text, { apps })
+  assert.deepEqual(first('Open WhatsApp en stuur Berry dat ik later ben.'), { open_app: 'WhatsApp' })
+  assert.deepEqual(first('Oké, open Slack en dan zoek je Berry op'), { open_app: 'Slack' })
+  for (const text of ['Open Slaak en stuur Berry iets', 'Open Slack niet en doe iets anders', 'Open de brief van de bank en lees hem voor', 'Klik op opslaan en open Slack', 'Sluit Slack en open WhatsApp', 'Open Slack', 'Wat staat er in Slack en in WhatsApp?']) assert.equal(first(text), null, text)
+})
+
+test('what may be done a moment too early', () => {
+  const ok = (text) => harmless(quickSteps(text, { apps, items: [{ name: 'Verzenden', kind: 'button' }] }), text)
+  for (const text of ['Open Slack', 'Scroll naar beneden', 'Volgend tabblad', 'Zet het geluid zachter']) assert.equal(ok(text), true, text)
+  for (const text of ['Sluit dit tabblad', 'Sla op', 'Plak', 'Klik op verzenden', 'Open Slaak', 'Vernieuw', 'Pagina omlaag']) assert.equal(ok(text), false, text)
 })

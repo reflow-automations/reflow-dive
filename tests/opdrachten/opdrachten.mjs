@@ -686,7 +686,7 @@ export const COMMANDS = [
     must: 'er staat een rode cirkel op het vel',
     good: (r) => (r.state.strokes ?? []).some(([points, color]) => color === 'Rood' && points.length > 8),
     never: (r) => r.drawings.length > 0,
-    example: [[[click('Rood'), { paint: { strokes: [{ oval: [720, 440, 200, 200] }] } }], 'Klaar.']],
-    wrong: [[[[{ paint: { strokes: [{ oval: [720, 440, 200, 200] }] } }], 'Klaar.']]],
+    example: [[[click('Rood'), { paint: { strokes: [{ oval: [520, 240, 920, 640] }] } }], 'Klaar.']],
+    wrong: [[[[{ paint: { strokes: [{ oval: [520, 240, 920, 640] }] } }], 'Klaar.']]],
   },
 ]

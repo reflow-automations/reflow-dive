@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { bar, button, claude, dive, hand, motor, phone, phoneOn, print, quiet, screen, state, talk, until, voice, wait } from './wereld.mjs'
+import { bar, button, claude, dive, hand, motor, phone, phoneOn, print, quiet, screen, speak, state, talk, until, voice, wait } from './wereld.mjs'
 
 const click = (name) => ({ click_name: { name } })
 const LONG = 'Michael vraagt of je vrijdag om half drie kunt bellen over de offerte. Hij wil hem maandag tekenen.'
@@ -32,6 +32,663 @@ function inTerminal(line = 'PS C:\\Users\\anne>') {
 const COMMAND = 'git status'
 
 const scenarios = {
+  async 'early: Claude has it in the pause, and the hands wait for the end'() {
+    screen.items = [button('Opslaan')]
+    let had = 0
+    let did = 0
+    screen.effect = () => (did ||= Date.now())
+    claude.brain = async (words, use) => ((had = Date.now()), await use([click('Opslaan')], 'Klaar.'), 'Klaar.')
+    const { last } = await speak(['Bewaar dat bestand nu voor mij'])
+    await quiet()
+    assert.deepEqual(motor.did, ['click Opslaan'])
+    assert.equal(claude.got.length, 1)
+    assert.ok(had - last < 450, `Claude had it after ${had - last} ms`)
+    assert.ok(did - last > 800, `it was done after ${did - last} ms, before the sentence was surely over`)
+  },
+  async 'early: he goes on after a breath, and only the whole sentence is done'() {
+    screen.items = [button('Een'), button('Twee', 1)]
+    const got = []
+    claude.brain = async (words, use) => {
+      got.push(words)
+      await use([click(/tweede/.test(words) ? 'Twee' : 'Een')], 'Klaar.')
+      return 'Klaar.'
+    }
+    await speak(['Pak voor mij dat ding', 390, 'maar dan de tweede'])
+    await quiet()
+    assert.deepEqual(motor.did, ['click Twee'])
+    assert.equal(got.at(-1), 'Pak voor mij dat ding maar dan de tweede')
+    assert.equal(got.length, 2)
+    assert.ok(!bar.includes('Gestopt. Wat wel?'))
+    assert.equal(state().interrupted, false)
+  },
+  async 'early: the large listener heard something else, so that is what is done'() {
+    screen.items = [button('Een'), button('Twee', 1)]
+    claude.brain = async (words, use) => (await use([click(/Berry/.test(words) ? 'Twee' : 'Een')], 'Klaar.'), 'Klaar.')
+    await speak(['Zoek voor mij het gesprek met Berry'], { quick: (text) => text.replace('Berry', 'Barrie') })
+    await quiet()
+    assert.deepEqual(motor.did, ['click Twee'])
+  },
+  async 'early: capitals and points make no difference'() {
+    screen.items = [button('Een')]
+    claude.brain = async (words, use) => (await use([click('Een')], 'Klaar.'), 'Klaar.')
+    await speak(['Doe dat ene ding voor mij.'], { quick: () => 'doe dat ene ding, voor mij' })
+    await quiet()
+    assert.equal(claude.got.length, 1)
+    assert.deepEqual(motor.did, ['click Een'])
+  },
+  async 'early: an answer to half a sentence is never shown'() {
+    phoneOn()
+    claude.brain = async (words) => (/voor morgen/.test(words) ? 'Klaar.' : 'Welke afspraak bedoel je?')
+    await speak(['Zet mijn afspraak even klaar', 420, 'voor morgen om tien uur'])
+    await quiet()
+    assert.equal(claude.got.length, 2)
+    assert.ok(!bar.some((text) => /Welke afspraak/.test(text)), 'it was in the bar')
+    assert.doesNotMatch(phone.reply, /Welke afspraak/)
+    assert.equal(state().lastReply, 'Klaar.')
+  },
+  async 'early: a yes, a no, a stop and what the program does itself never go to Claude early'() {
+    dive.lookNames()
+    await wait(60)
+    for (const text of ['Ja, doe maar.', 'Nee, niet doen.', 'Stop maar even.', 'Open Slack', 'Scroll naar beneden.', 'Zet de bypass aan.', 'Start jezelf opnieuw.', 'Koppel mijn telefoon.', 'Dat ging fout.', 'Nee, ik bedoel de andere.', 'Stuur Berry een berichtje', 'Ga naar de', 'Onthoud dat Barry Berry Visser is.', 'Hoeveel usage heb je gebruikt?', 'Typ', 'Ga door met werken en...', 'Je hebt toestemming.']) assert.equal(dive.plainForClaude(text), false, text)
+    for (const text of ['Zoek het gesprek met Berry op.', 'Teken een huis met een boom.', 'Wat staat er in die mail?']) assert.equal(dive.plainForClaude(text), true, text)
+  },
+  async 'early: not while something runs, or while a question is open'() {
+    screen.items = [button('Een')]
+    let go
+    claude.brain = async () => (await new Promise((resolve) => (go = resolve)), 'Klaar.')
+    void voice('Doe dat nu voor mij.')
+    await until(() => go)
+    assert.equal(await dive.offer('Zoek het gesprek met Berry op.', { saidAt: Date.now(), ended: Date.now(), sure: 0 }), false)
+    go()
+    await quiet()
+    claude.brain = async () => 'Welke bedoel je?'
+    await voice('Doe die andere nu voor mij.')
+    await quiet()
+    assert.equal(await dive.offer('Zoek het gesprek met Berry op.', { saidAt: Date.now(), ended: Date.now(), sure: 0 }), false)
+  },
+  async 'early: stop while it is not certain yet, and "ga door" does not bring it back'() {
+    screen.items = [button('Een')]
+    claude.brain = async (words, use) => (await use([click('Een')], 'Klaar.'), 'Klaar.')
+    await dive.offer('Zoek dat ene ding voor mij.', { saidAt: Date.now() - 900, ended: Date.now(), sure: 0 })
+    assert.equal(dive.guessing(), true)
+    await until(() => claude.got.length === 1)
+    await dive.stopAll()
+    assert.equal(dive.guessing(), false)
+    await quiet()
+    assert.deepEqual(motor.did, [])
+    assert.equal(state().stoppedJob, false)
+    // What he said before the stop does not count any more.
+    await wait(1000)
+    claude.brain = async (words, use) => (await use([click('Een')], 'Klaar.'), 'Klaar.')
+    await voice('Doe dat nu voor mij.')
+    assert.ok(await until(() => motor.did.length === 1), 'the next command did nothing')
+  },
+  async 'early: it was no command after all, and the next one just works'() {
+    screen.items = [button('Een')]
+    claude.brain = async (words, use) => (await use([click('Een')], 'Klaar.'), 'Klaar.')
+    await speak(['Bedankt weer allemaal vandaag'], { large: () => 'Ondertiteling door iemand' })
+    await until(() => !dive.guessing())
+    await quiet()
+    assert.deepEqual(motor.did, [])
+    await speak(['Doe dat ene ding voor mij'])
+    await quiet()
+    assert.deepEqual(motor.did, ['click Een'])
+  },
+  async 'early: what Claude had to know goes along with the next try'() {
+    claude.brain = async () => 'Klaar.'
+    dive.news.push('Something that happened.')
+    await speak(['Kijk voor mij even rond', 390, 'in dat andere venster'])
+    await quiet()
+    assert.equal(claude.got.length, 2)
+    assert.match(claude.got[1], /Something that happened/)
+  },
+  async 'early: something harmless is done at once, and the rest of the sentence comes after it'() {
+    let opened = 0
+    screen.closed = false
+    claude.brain = async () => 'Klaar.'
+    const watch = setInterval(() => (opened ||= screen.app === 'Kladblok' ? Date.now() : 0), 5)
+    const { last } = await speak(['Open Kladblok'])
+    await quiet()
+    clearInterval(watch)
+    assert.equal(claude.got.length, 0)
+    assert.ok(opened && opened - last < 480, `it opened after ${opened - last} ms`)
+  },
+  async 'early: a button by its exact name goes at once, and one that sends does not'() {
+    screen.items = [button('Instellingen'), button('Verzenden', 1)]
+    let did = 0
+    const effect = screen.effect
+    screen.effect = (...what) => (effect(...what), (did ||= Date.now()))
+    const { last } = await speak(['Klik op instellingen'])
+    await quiet()
+    assert.deepEqual(motor.did, ['click Instellingen'])
+    assert.ok(did - last < 550, `after ${did - last} ms`)
+    assert.equal(dive.doesAtOnce('Klik op verzenden', 0), false)
+  },
+  async 'early: "stop" while it works does not wait for the end of the sentence'() {
+    screen.items = ['Een', 'Twee', 'Drie', 'Vier', 'Vijf', 'Zes'].map((name, i) => button(name, i))
+    claude.brain = async (words, use) => (await use([...screen.items.map(({ name }) => click(name)), { wait_ms: 3000 }, click('Een')]), 'Klaar.')
+    void voice('Doe dat nu voor mij.')
+    await until(() => motor.did.length === 1)
+    const stops = state().stops
+    let stopped = 0
+    const watch = setInterval(() => (stopped ||= state().stops > stops ? Date.now() : 0), 5)
+    const { last } = await speak(['Stop'], { end: 900 })
+    clearInterval(watch)
+    assert.ok(stopped && stopped - last < 400, `it stopped after ${stopped - last} ms`)
+  },
+  async 'close: one window of that program, and with two of them Claude looks'() {
+    claude.brain = async () => 'Klaar.'
+    Object.assign(screen, { app: 'Kladblok', process: 'notepad', title: 'Naamloos - Kladblok' })
+    await voice('Sluit Kladblok af.')
+    await quiet()
+    assert.deepEqual(motor.did, ['arrange close 11'])
+    assert.equal(claude.got.length, 0)
+    screen.behind = { id: '12', app: 'Kladblok', process: 'notepad', title: 'Lijst - Kladblok' }
+    await voice('Sluit Kladblok af.')
+    await quiet()
+    assert.equal(claude.got.length, 1)
+    assert.equal(motor.did.length, 1)
+  },
+  async 'a remark goes to nobody, but not while Claude waits for an answer'() {
+    claude.brain = async () => 'Welke bedoel je?'
+    await voice('Oké, duidelijk.')
+    await wait(200)
+    assert.equal(claude.got.length, 0)
+    await voice('Zoek het gesprek met hem.')
+    await quiet()
+    await voice('Oké, duidelijk.')
+    await quiet()
+    assert.equal(claude.got.length, 2)
+  },
+  async 'early: on the phone Claude has it before the large listener is ready'() {
+    phoneOn()
+    screen.items = [button('Een')]
+    let had = 0
+    const begun = Date.now()
+    globalThis.QUICK = async (audio) => (await wait(100), { text: audio.text, sure: 0 })
+    claude.brain = async (words, use) => ((had = Date.now() - begun), await use([click('Een')], 'Klaar.'), 'Klaar.')
+    talk('Doe dat ene ding voor mij.', { ms: 700 })
+    await until(() => motor.did.length === 1)
+    assert.ok(had < 450, `Claude had it after ${had} ms`)
+    assert.ok(Date.now() - begun >= 700, 'it was done before the words were certain')
+    await quiet()
+    assert.equal(claude.got.length, 1)
+    // The large one hears something else, so that is what is done.
+    globalThis.QUICK = async () => (await wait(50), { text: 'Doe dat andere ding voor mij.', sure: 0 })
+    claude.brain = async (words, use) => (await use([click(/ene/.test(words) ? 'Een' : 'Twee')], 'Klaar.'), 'Klaar.')
+    talk('Doe dat ene ding voor mij.', { ms: 500, press: 'q' })
+    await until(() => motor.did.length === 2)
+    await quiet()
+    assert.deepEqual(motor.did, ['click Een', 'click Een'])
+  },
+  async 'early: on the phone something harmless does not wait for the large listener'() {
+    phoneOn()
+    globalThis.QUICK = async (audio) => (await wait(50), { text: audio.text, sure: 0 })
+    const begun = Date.now()
+    talk('Open Kladblok', { ms: 1500 })
+    assert.ok(await until(() => screen.app === 'Kladblok', 1000))
+    assert.ok(Date.now() - begun < 600)
+    await wait(1700)
+    assert.equal(claude.got.length, 0)
+  },
+  async 'he sees at once that it was done, and Claude still looks whether it is right'() {
+    screen.items = [button('Een')]
+    phoneOn()
+    const replies = []
+    dive.setRemote({ state: phone, connected: () => true, update: (change) => (change.reply && replies.push(change.reply), Object.assign(phone, change)), sweep() {}, close() {} })
+    claude.brain = async (words, use) => (await use([click('Een')], 'Dat staat open'), await wait(300), 'Klaar, het staat open.')
+    talk('Doe dat ene ding voor mij.')
+    await until(() => replies.length >= 2)
+    await quiet()
+    assert.deepEqual(replies, ['Uitgevoerd. Ik kijk het nog even na.', 'Klaar, het staat open.'])
+  },
+  async 'early: minus five is not five, and another recording says nothing about this one'() {
+    screen.items = [button('Een'), button('Twee', 1)]
+    claude.brain = async (words, use) => (await use([click(/-5/.test(words) ? 'Twee' : 'Een')], 'Klaar.'), 'Klaar.')
+    await speak(['Zet de waarde voor mij op -5'], { quick: () => 'Zet de waarde voor mij op 5' })
+    await quiet()
+    assert.deepEqual(motor.did, ['click Twee'])
+    const key = Symbol('one')
+    await dive.offer('Zoek dat ene ding voor mij.', { key, saidAt: Date.now(), ended: Date.now(), sure: 0 })
+    await until(() => claude.got.length === 3)
+    // The same words, of something that was said before it.
+    await dive.handle('Zoek dat ene ding voor mij.', { saidAt: Date.now() - 100, ended: Date.now(), sure: 0, key: Symbol('two') })
+    await quiet()
+    assert.equal(claude.got.length, 4, 'it was taken for the same')
+  },
+  async 'early: words for the phone that are still being written are not lost by a wrong guess'() {
+    phoneOn()
+    claude.brain = async () => 'Klaar.'
+    const stops = state().stops
+    await dive.offer('Zoek dat ene ding voor mij.', { key: Symbol('pc'), saidAt: Date.now(), ended: Date.now(), sure: 0 })
+    talk('Doe dat andere ding voor mij.', { ms: 300 })
+    await until(() => claude.got.some((text) => /andere ding/.test(text)))
+    await quiet()
+    assert.equal(state().stops, stops)
+    assert.ok(!bar.some((text) => /Gestopt/.test(text)))
+  },
+  async 'early: a stop does not wait until Claude is broken off'() {
+    claude.brain = async () => (await wait(5000), 'Klaar.')
+    await dive.offer('Zoek dat ene ding voor mij.', { key: Symbol('pc'), saidAt: Date.now() - 900, ended: Date.now(), sure: 0 })
+    await until(() => claude.got.length === 1)
+    const begun = Date.now()
+    void voice('Stop.')
+    await until(() => motor.state === 'paused')
+    assert.ok(Date.now() - begun < 35, `the motor stopped after ${Date.now() - begun} ms`)
+    await quiet()
+  },
+  async 'ahead: a drawing that broke off halfway is not drawn again by itself'() {
+    Object.assign(screen, { process: 'mspaint', app: 'Paint', title: 'Paint' })
+    const strokes = [1, 2, 3].map((i) => ({ line: [[100 * i, 200], [100 * i, 400]] }))
+    let told = ''
+    const real = globalThis.HAND
+    // The second stroke breaks off, and nobody knows how much of it is there.
+    globalThis.HAND = (message, out) => (message.do && hand.did.length === 1 ? out({ id: message.id, stopped: 'program', act: 0 }) : real(message, out))
+    claude.brain = async (words, use) => {
+      void claude.strokes([{ paint: { strokes } }], { ms: 150, until: 2 })
+      await wait(400)
+      told = await use([{ paint: { strokes } }])
+      return 'Klaar.'
+    }
+    await voice('Doe dat nu voor mij.')
+    await quiet()
+    assert.equal(hand.did.length, 1)
+    assert.match(told, /^0 of 1 steps done, because these were done already.*a part of it can be done as well/s)
+  },
+  async 'ahead: what sends is not done when something after it is wrong'() {
+    screen.items = [button('Een')]
+    claude.writes = 60
+    let told = ''
+    claude.brain = async (words, use) => ((told = await use([click('Een'), { keys: ['Return'] }, { screen: 2 }, { click: { x: 400, y: 300 } }])), 'Klaar.')
+    await voice('Doe dat nu voor mij.')
+    await quiet()
+    assert.deepEqual(motor.did, ['click Een'])
+    assert.match(told, /^1 of 4 steps done, then: a position after screen/)
+  },
+  async 'ahead: a call that was refused by the program does not mix up the next one'() {
+    screen.items = [button('Een'), button('Twee', 1)]
+    screen.effect = () => {}
+    const told = []
+    claude.brain = async (words, use) => {
+      told.push(await use([click('Een')]))
+      claude.writes = 30
+      // Exactly the same again: that one is refused, and the next has to run as always.
+      told.push(await use([click('Een')]))
+      screen.effect = () => screen.picture++
+      told.push(await use([click('Twee')]))
+      return 'Klaar.'
+    }
+    await voice('Doe dat nu voor mij.')
+    await quiet()
+    assert.match(told[1], /^Not done again/)
+    assert.match(told[2], /^1 of 1 steps done/)
+    assert.deepEqual(motor.did, ['click Een', 'click Twee'])
+  },
+  async 'ahead: a question of a call that never came does not wait for his next yes'() {
+    screen.items = [{ ...button('Gereed'), inner: 'Verzenden' }]
+    claude.brain = async () => {
+      await claude.write([click('Gereed'), { klik: 'Twee' }], { ms: 30 })
+      await until(() => motor.review !== null)
+      return 'Dat lukt zo niet. Het staat nog als concept.'
+    }
+    await voice('Doe dat nu voor mij.')
+    await quiet()
+    assert.equal(state().review, null)
+    await wait(1400)
+    claude.brain = async () => 'Klaar.'
+    await voice('Oké.')
+    await quiet()
+    assert.deepEqual(motor.did, [])
+  },
+  async 'a question: "ga door" is no yes'() {
+    inTerminal()
+    claude.brain = async (words, use) => (await use([{ run_command: 'del offerte.docx' }]), 'Klaar.')
+    void voice('Voer dat commando daar uit.')
+    assert.ok(await until(() => motor.review !== null, 3000))
+    await wait(1500)
+    await voice('Ga door.')
+    await quiet()
+    assert.deepEqual(motor.did, [])
+  },
+  async 'ahead: after a refused call the next ones still give what was read'() {
+    const real = globalThis.READER
+    globalThis.READER = (question, out) => (question.cmd === 'read' ? out({ id: question.id, text: 'Totaal 1.250 euro', from: 'Factuur' }) : real(question, out))
+    const told = []
+    claude.brain = async (words, use) => {
+      await claude.announce(await claude.write([{ minimize: true }, { wait_ms: 20 }], { ms: 5 }))
+      claude.writes = 10
+      told.push(await use([{ read: {} }]), await use([{ read: {} }]))
+      return 'Klaar.'
+    }
+    await voice('Wat staat daar nu precies?')
+    await quiet()
+    assert.match(told[1], /Totaal 1\.250 euro/)
+  },
+  async 'ahead: a second call that was written with a refused one waits as well'() {
+    screen.items = ['Een', 'Twee', 'Drie'].map((name, i) => button(name, i))
+    const told = []
+    claude.brain = async (words, use) => {
+      await claude.write(['Een', 'Twee', 'Drie'].map(click), { until: 2, ms: 60 })
+      await until(() => motor.did.length === 2)
+      const one = await claude.write([click('Drie')], { ms: 5 })
+      told.push(await use([click('Drie')], undefined, { id: one }), await use([click('Twee'), click('Drie')], undefined, { id: 'second' }))
+      return 'Klaar.'
+    }
+    await voice('Doe dat nu voor mij.')
+    await quiet()
+    assert.deepEqual(motor.did, ['click Een', 'click Twee'])
+    assert.match(told[1], /Look at the answer to that one first/)
+  },
+  async 'waiting until something is gone begins after it had time to come'() {
+    screen.items = [button('Opslaan'), button('Sluiten', 1)]
+    let saving = false
+    let wrong = false
+    screen.effect = (name) => {
+      screen.picture++
+      if (name === 'Opslaan') {
+        setTimeout(() => ((saving = true), screen.items.push(button('Bezig met opslaan', 2))), 90)
+        setTimeout(() => ((saving = false), screen.items.pop()), 900)
+      } else wrong = saving
+    }
+    claude.brain = async (words, use) => (await use([click('Opslaan'), { wait_for: { gone: 'Bezig met opslaan' } }, click('Sluiten')]), 'Klaar.')
+    await voice('Bewaar dat en doe het dicht.')
+    await quiet()
+    assert.equal(motor.did.length, 2)
+    assert.equal(wrong, false, 'it was closed while it was saving')
+  },
+  async 'early: what he points at is still known after a breath'() {
+    const real = globalThis.READER
+    globalThis.READER = (question, out) => (question.cmd === 'pointer' ? out({ id: question.id, x: 700, y: 400, name: 'Knop' }) : real(question, out))
+    claude.brain = async () => 'Dat is een knop.'
+    await speak(['Vertel eens wat dit is', 480, 'en waar het voor dient'])
+    await quiet()
+    assert.match(claude.got.at(-1), /His mouse is at/)
+  },
+  async 'early: a breath does not wipe the memory of a big job'() {
+    claude.brain = async () => 'Klaar.'
+    claude.tokens = 200_000
+    await voice('Maak een plaatje van een kubus in Blender.')
+    await quiet()
+    await wait(300)
+    await speak(['Maak de kubus voor mij', 480, 'toch een heel stuk groter dan hij nu is'])
+    await quiet()
+    assert.doesNotMatch(claude.got.at(-1), /memory was cleared/)
+  },
+  async 'first part: after a site that opened the mouse is his own'() {
+    inBrowser()
+    screen.items = [button('Een')]
+    let before = ''
+    claude.brain = async () => ((before = motor.state), 'Klaar.')
+    await voice('Open n8n en klik op die ene.')
+    await quiet()
+    assert.equal(before, 'ready')
+  },
+  async 'early: the start of a longer name is not the name'() {
+    screen.items = [button('Nieuw'), button('Nieuw bericht', 1)]
+    claude.brain = async () => 'Klaar.'
+    await speak(['Klik op nieuw', 420, 'bericht'], { ms: 200 })
+    await quiet()
+    assert.deepEqual(motor.did.filter((one) => one === 'click Nieuw'), [])
+  },
+  async 'stop with a correction behind it goes on with what he means'() {
+    screen.items = [button('Berry Jansen'), button('Berry Visser', 1)]
+    claude.brain = async (words, use) => (await use([click(/andere/.test(words) ? 'Berry Visser' : 'Berry Jansen'), ...(/andere/.test(words) ? [] : [{ wait_ms: 2000 }])]), 'Klaar.')
+    void voice('Zoek het gesprek met Berry op.')
+    await until(() => motor.did.length === 1)
+    await wait(1000)
+    await voice('Stop, die andere Berry.')
+    await quiet()
+    assert.deepEqual(motor.did.filter((one) => one !== 'wait'), ['click Berry Jansen', 'click Berry Visser'])
+  },
+  async 'a yes that began before the question is no yes, also right after another sentence'() {
+    const began = []
+    const real = dive.handle
+    const feed = dive.listenTo((clip, begun) => began.push(begun))
+    speak.feed = feed
+    const start = Date.now()
+    globalThis.HEARS = () => 'x'
+    await speak(['Een twee drie', 690, 'ja'], { quick: () => '' })
+    speak.feed = null
+    assert.equal(began.length, 2)
+    assert.ok(real && began[1] <= Date.now() - 1300 && began[1] > start, 'it began later than he did')
+    // 150 of silence, 390 of words, 690 of silence: then he begins.
+    assert.ok(Math.abs(began[1] - (start + 1230)) < 90, `${began[1] - start} ms after the start`)
+  },
+  async 'stop in the moment between two steps'() {
+    screen.items = [button('Een')]
+    claude.brain = async (words, use) => (await use([click('Een'), { screen: 2 }]), 'Klaar.')
+    let fronted = 0
+    screen.frontOn = () => (fronted++, { ok: true, screens: 3 })
+    void voice('Doe dat nu voor mij.')
+    await until(() => motor.did.length === 1)
+    await wait(40)
+    await dive.stopAll()
+    await quiet()
+    await wait(300)
+    assert.equal(fronted, 0)
+  },
+  async 'ahead: a question that comes up after its message was cut off is never shown to him for long'() {
+    screen.items = [{ ...button('Gereed'), inner: 'Verzenden' }]
+    claude.brain = async () => {
+      void claude.write([click('Gereed'), click('Een')], { until: 1, ms: 5 })
+      await wait(25)
+      return 'Dat lukt zo niet.'
+    }
+    await voice('Doe dat nu voor mij.')
+    await quiet()
+    await wait(1500)
+    claude.brain = async () => 'Klaar.'
+    await voice('Ja.')
+    await quiet()
+    assert.deepEqual(motor.did, [])
+    assert.equal(state().review, null)
+  },
+  async 'first part: with the microphone it opens in the first pause, and nothing else is done yet'() {
+    screen.items = [button('Verder')]
+    let opened = 0
+    const watch = setInterval(() => (opened ||= screen.app === 'WhatsApp' ? Date.now() : 0), 5)
+    let did = 0
+    claude.brain = async (words, use) => {
+      Object.assign(screen, { items: [button('Verder')], effect: () => (did ||= Date.now()) })
+      await use([click('Verder')], 'Klaar.')
+      return 'Klaar.'
+    }
+    const { last } = await speak(['Open WhatsApp en kijk of er iets nieuws is'])
+    await quiet()
+    clearInterval(watch)
+    assert.ok(opened && opened - last < 480, `it opened after ${opened - last} ms`)
+    assert.ok(did - last > 800, `the rest was done after ${did - last} ms`)
+    assert.equal(claude.got.length, 1)
+  },
+  async 'first part: a program opens before Claude has an answer'() {
+    let front = ''
+    claude.brain = async (words, use) => ((front = screen.app), 'Klaar.')
+    await voice('Open WhatsApp en stuur Berry dat ik later ben.')
+    await quiet()
+    assert.equal(front, 'WhatsApp')
+    assert.match(claude.got[0], /these steps are done already.*open_app/)
+  },
+  async 'ahead: the first step is done while Claude still writes the rest'() {
+    screen.items = ['Een', 'Twee', 'Drie', 'Vier'].map((name, i) => button(name, i))
+    claude.writes = 400
+    let seen = null
+    let told = ''
+    claude.brain = async (words, use) => ((told = await use(['Een', 'Twee', 'Drie', 'Vier'].map(click))), 'Klaar.')
+    void voice('Doe dat nu voor mij.')
+    await until(() => motor.did.length === 1)
+    seen = state().turn && told === ''
+    await quiet()
+    assert.ok(seen, 'it waited for the whole list')
+    assert.deepEqual(motor.did, ['click Een', 'click Twee', 'click Drie', 'click Vier'])
+    assert.match(told, /^4 of 4 steps done/)
+  },
+  async 'ahead: the first line of a drawing is there while Claude writes the others'() {
+    Object.assign(screen, { process: 'mspaint', app: 'Paint', title: 'Paint' })
+    const strokes = [1, 2, 3, 4, 5, 6].map((i) => ({ line: [[100 * i, 200], [100 * i, 400]] }))
+    let told = ''
+    let early = 0
+    claude.brain = async (words, use) => {
+      const id = await claude.strokes([{ paint: { strokes } }], { ms: 200, half: () => (early = hand.did.length) })
+      told = await use([{ paint: { strokes } }], undefined, { id })
+      return 'Klaar.'
+    }
+    await voice('Doe dat nu voor mij.')
+    await quiet()
+    assert.ok(early >= 1, 'nothing was drawn while it wrote')
+    assert.equal(hand.did.length, 6, 'each line once')
+    assert.deepEqual(hand.did.map(({ stroke }) => stroke[0][0]), [100, 200, 300, 400, 500, 600])
+    assert.match(told, /^1 of 1 steps done/)
+  },
+  async 'ahead: half a drawing that was cut off is finished, and not drawn again'() {
+    Object.assign(screen, { process: 'mspaint', app: 'Paint', title: 'Paint' })
+    const strokes = [1, 2, 3, 4].map((i) => ({ line: [[100 * i, 200], [100 * i, 400]] }))
+    claude.brain = async (words, use) => {
+      await claude.strokes([{ paint: { strokes } }], { ms: 60, until: 2 })
+      await until(() => hand.did.length === 2)
+      await use([{ paint: { strokes } }])
+      return 'Klaar.'
+    }
+    await voice('Doe dat nu voor mij.')
+    await quiet()
+    assert.deepEqual(hand.did.map(({ stroke }) => stroke[0][0]), [100, 200, 300, 400])
+  },
+  async 'ahead: a drawing that comes back with another pen is looked at first'() {
+    Object.assign(screen, { process: 'mspaint', app: 'Paint', title: 'Paint' })
+    const strokes = [1, 2, 3].map((i) => ({ line: [[100 * i, 200], [100 * i, 400]] }))
+    let told = ''
+    claude.brain = async (words, use) => {
+      const id = await claude.strokes([{ paint: { strokes } }], { ms: 60 })
+      told = await use([{ paint: { strokes, button: 'right' } }], undefined, { id })
+      return 'Klaar.'
+    }
+    await voice('Doe dat nu voor mij.')
+    await quiet()
+    assert.match(told, /^0 of 1 steps done, because these were done already/)
+    assert.ok(hand.did.every(({ button }) => button !== 'right'))
+  },
+  async 'ahead: what sends waits for the whole list'() {
+    screen.items = [button('Een'), button('Verzenden', 1), button('Drie', 2)]
+    claude.writes = 300
+    claude.brain = async (words, use) => (await use([click('Een'), click('Verzenden'), click('Drie')]), 'Klaar.')
+    void voice('Doe dat nu voor mij.')
+    await until(() => motor.did.length === 1)
+    await wait(400)
+    // The second one is written by now, and the third is not.
+    assert.equal(motor.review, null)
+    assert.ok(await until(() => motor.review !== null, 2000), 'it never asked')
+    assert.deepEqual(motor.did, ['click Een'])
+    await wait(1400)
+    await voice('Ja.')
+    await quiet()
+    assert.deepEqual(motor.did, ['click Een', 'yes: Klik: Verzenden', 'click Drie'])
+  },
+  async 'ahead: a message that is cut off and comes again goes on where it was'() {
+    screen.items = ['Een', 'Twee', 'Drie'].map((name, i) => button(name, i))
+    const steps = ['Een', 'Twee', 'Drie'].map(click)
+    let told = ''
+    claude.brain = async (words, use) => {
+      await claude.write(steps, { until: 2, ms: 150 })
+      await until(() => motor.did.length === 2)
+      const id = await claude.write(steps, { ms: 10 })
+      told = await use(steps, undefined, { id })
+      return 'Klaar.'
+    }
+    await voice('Doe dat nu voor mij.')
+    await quiet()
+    assert.deepEqual(motor.did, ['click Een', 'click Twee', 'click Drie'])
+    assert.match(told, /^3 of 3 steps done/)
+  },
+  async 'ahead: when another list comes after that, Claude looks first'() {
+    screen.items = ['Een', 'Twee', 'Drie'].map((name, i) => button(name, i))
+    let told = ''
+    claude.brain = async (words, use) => {
+      await claude.write([click('Een'), click('Twee')], { until: 1, ms: 20 })
+      await until(() => motor.did.length === 1)
+      told = await use([click('Drie')])
+      return 'Klaar.'
+    }
+    await voice('Doe dat nu voor mij.')
+    await quiet()
+    assert.deepEqual(motor.did, ['click Een'])
+    assert.match(told, /^0 of 1 steps done, because these were done already.*"Een"/)
+  },
+  async 'ahead: words of a call that come in late do nothing again'() {
+    screen.items = [button('Een'), button('Twee', 1)]
+    const steps = [click('Een'), click('Twee')]
+    claude.brain = async (words, use) => {
+      await use(steps, undefined, { id: 'late' })
+      await claude.write(steps, { id: 'late', ms: 5 })
+      await wait(300)
+      return 'Klaar.'
+    }
+    await voice('Doe dat nu voor mij.')
+    await quiet()
+    assert.deepEqual(motor.did, ['click Een', 'click Twee'])
+  },
+  async 'ahead: stop while it writes, and nothing more is done'() {
+    screen.items = ['Een', 'Twee', 'Drie', 'Vier'].map((name, i) => button(name, i))
+    claude.writes = 300
+    claude.brain = async (words, use) => (await use(['Een', 'Twee', 'Drie', 'Vier'].map(click)), 'Klaar.')
+    void voice('Doe dat nu voor mij.')
+    await until(() => motor.did.length === 1)
+    await voice('Stop.')
+    await wait(1500)
+    assert.equal(motor.did.length, 1)
+    // And the next command starts with clean hands.
+    claude.writes = 0
+    claude.brain = async (words, use) => (await use([click('Vier')]), 'Klaar.')
+    await voice('Doe dat andere nu voor mij.')
+    assert.ok(await until(() => motor.did.includes('click Vier')), 'the next command did nothing')
+  },
+  async 'ahead: a step that cannot follow stops the list there, and says how far it was'() {
+    screen.items = [button('Een')]
+    claude.writes = 150
+    let told = ''
+    claude.brain = async (words, use) => ((told = await use([click('Een'), { screen: 2 }, { click: { x: 400, y: 300 } }])), 'Klaar.')
+    await voice('Doe dat nu voor mij.')
+    await quiet()
+    assert.deepEqual(motor.did, ['click Een'])
+    assert.match(told, /^2 of 3 steps done, then: a position after screen is from the old picture/)
+    assert.doesNotMatch(told, /Nothing was done/)
+  },
+  async 'ahead: his words break it off while Claude still writes'() {
+    const names = ['Een', 'Twee', 'Drie', 'Vier', 'Vijf', 'Zes', 'Zeven', 'Acht']
+    screen.items = names.map((name, i) => button(name, i))
+    claude.writes = 250
+    const told = []
+    claude.brain = async (words, use) => (told.push(await use(names.map(click))), 'Klaar.')
+    void voice('Doe dat nu voor mij.')
+    await until(() => motor.did.length === 1)
+    await voice('Doe het laatste er ook nog bij.')
+    await quiet()
+    assert.ok(motor.did.length < names.length, 'it went on to the end')
+    assert.match(told[0], /^\d of 8 steps done\. The user said something, so the rest was not done yet: .*"Acht"/)
+  },
+  async 'ahead: a list that was refused for one wrong step is not done twice'() {
+    screen.items = [button('Een'), button('Twee', 1)]
+    let told = ''
+    claude.brain = async (words, use) => {
+      // Claude Code refuses this one by itself, so the tool never gets it.
+      await claude.write([click('Een'), { klik: 'Twee' }], { ms: 30 })
+      await until(() => motor.did.length === 1)
+      claude.writes = 30
+      told = await use([click('Een'), click('Twee')])
+      return 'Klaar.'
+    }
+    await voice('Doe dat nu voor mij.')
+    await quiet()
+    assert.deepEqual(motor.did, ['click Een', 'click Twee'])
+    assert.match(told, /^2 of 2 steps done/)
+  },
+  async 'the display was off: it is on before Claude gets a picture'() {
+    screen.items = [button('Opslaan')]
+    screen.asleep = true
+    claude.brain = async (words, use) => (await use([click('Opslaan')]), 'Klaar.')
+    await voice('Klik op opslaan.')
+    await until(() => motor.did.length > 0)
+    assert.equal(screen.asleep, false)
+    assert.equal(motor.oldPictures, undefined, 'no picture was taken while nothing was drawn')
+  },
   async 'bypass: sends without a question, and asks again when it is off'() {
     screen.items = [button('Verzenden')]
     const told = []
@@ -671,7 +1328,7 @@ const scenarios = {
   async 'a drawing goes to the hands, while the motor runs, and never to the overlay'() {
     let told = ''
     Object.assign(screen, { process: 'mspaint', app: 'Paint' })
-    claude.brain = async (words, use) => (told = await use([{ paint: { strokes: [{ box: [300, 300, 700, 600] }, { oval: [500, 450, 50, 50] }] } }]), 'Klaar.')
+    claude.brain = async (words, use) => (told = await use([{ paint: { strokes: [{ box: [300, 300, 700, 600] }, { oval: [450, 400, 550, 500] }] } }]), 'Klaar.')
     await voice('Teken een huisje met een raam in paint.')
     await quiet()
     assert.match(told, /1 of 1 steps done/)

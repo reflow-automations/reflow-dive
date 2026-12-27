@@ -132,7 +132,21 @@ export function aboutItself(text) {
  * around it. Not when a next command comes with it: that one goes to Claude, and breaks the job off too.
  */
 const STOPS_IT = new RegExp(String.raw`^${BEFORE}(?:nee[ ,]+)?(?:je (?:mag|kunt|kan) )?(?:nu |maar |even )*(?:stop|stoppen|kap|hou op|houd op|ophouden)(?: (?:nu|maar|even|nou|gewoon|toch))* (?:(?:er|daar|hier)(?: (?:maar|nu|even))? ?mee|met)\b(?!.*\b(?:en|dan) (?!stop)(?:open|klik|ga|typ|doe|zet|maak|zoek|stuur|sluit|pak|neem)\b)`)
-export const stopsJob = (text) => DUTCH && !/\?\s*$/.test(text) && STOPS_IT.test(calm(text))
+/** "Ja, stop maar, ik ben tevreden": a whole stop first, and then a remark with no command in it. */
+const STOP_FIRST = /^(?:(?:ja|oke|ok|nee|nou|claude|prima|goed)[ ,.!]+)*stop(?: (?:maar|nu|even|er maar mee))*\s*[,.!]\s*(.+)$/
+const HAS_COMMAND = /\b(?:open|klik|typ|zet|maak|zoek|stuur|sluit|ga|doe|pak|druk|verwijder|teken|begin|probeer|neem|geef|schrijf|kijk|niet|met|tot)\b/
+/** Only a rest that says it is enough is a remark. Anything else is a correction, and that breaks off just as fast. */
+const ENOUGH = /^(?:ik (?:ben|zie|heb)|(?:het|dit|dat|zo) is|dank|bedankt|mooi|prima|top|goed|laat maar)\b/
+const MORE_THAN_THAT = /\b(?:ander\w*|verkeerd\w*|fout|moet|bedoel\w*|eerst|liever|volgende|maar (?!zo|even))\b/
+export const stopsJob = (text) => DUTCH && !/\?\s*$/.test(text) && (STOPS_IT.test(calm(text)) || stopsWithRemark(text))
+function stopsWithRemark(text) {
+  const rest = unaccented(text).toLowerCase().trim().match(STOP_FIRST)?.[1]
+  return Boolean(rest) && ENOUGH.test(rest) && !HAS_COMMAND.test(rest) && !MORE_THAN_THAT.test(rest)
+}
+
+/** "Oke, duidelijk", "ehm": words that ask for nothing. Every one of them has to be on the list. */
+const REMARK = /^(?:(?:oke?|okay|oh|o|ah|nou|top|mooi|netjes|nice|duidelijk|begrepen|helder|snap ik|goed punt|e+h*m*|u+h+m*|h+m+)(?:[ ,]+|$))+$/
+export const isRemark = (text) => DUTCH && !text.includes('?') && REMARK.test(calm(text).replace(/…/g, ''))
 
 /** "Dat ging fout": keep the last command, to learn from it. */
 export const reports = (text) => DUTCH && /^(?:(?:oh|o|oke|nou|nee|he|ja|claude)[ ,]+)*(?:(?:dat|dit|die) (?:ging|gaat|liep|deed je) (?:nu )?(?:helemaal |weer )?(?:fout|mis|verkeerd|niet goed)|meld (?:een |deze )?fout)(?: (?:hoor|joh|nu|weer))*$/.test(calm(text))

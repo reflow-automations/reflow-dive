@@ -13,6 +13,7 @@ import { big } from './bigjob.mjs'
 import { bypassOn, pressBypass, showBypass } from './bypass.mjs'
 import { handle, stopAll } from './commands.mjs'
 import * as dutch from './dutch.mjs'
+import * as guess from './guess.mjs'
 import { Camera } from './live.mjs'
 import { log, say } from './log.mjs'
 import { rpc } from './motor.mjs'
@@ -22,7 +23,7 @@ import { Phones, startRemote } from './remote.mjs'
 import { glance, likelyWords, lookAhead, lookUpNames, observe } from './screen.mjs'
 import { PHONE_MARK, PHONE_OFF_MARK, phoneWasOn } from './settings.mjs'
 import { canvas, drawnNow, wipe } from './showing.mjs'
-import { whisperReady, whisperTranscribe } from './speech.mjs'
+import { quickHasTime, quickTranscribe, whisperReady, whisperTranscribe } from './speech.mjs'
 import { dive, pause, refresh, speech, tell } from './state.mjs'
 import { listOf, otherScreen } from './steps.mjs'
 import * as tailscale from './tailscale.mjs'
@@ -70,6 +71,9 @@ async function liveScreen(seen) {
 export const phones = WINDOWS ? new Phones(join(homedir(), '.claude-dive/phones.json')) : null
 let lockWatch = null
 
+/** Pieces of speech from the phone that are not a command yet. */
+let inHand = 0
+
 const phoneHooks = {
   /** `about`: when it was said, which press of the button it belongs to, and whether that goes on. */
   async talk(audio, type, { said, pressed, press, more }) {
@@ -93,7 +97,25 @@ const phoneHooks = {
     tell({ status: 'Ik schrijf op wat je zei', heard: '', reply: '' })
     // The last piece: by the time it is written out, the picture is there.
     if (!more) lookAhead()
-    const { text, sure } = await whisperTranscribe(audio, type, likelyWords()).catch(() => ({ text: null }))
+    let over = false
+    const first = inHand++ === 0
+    const key = Symbol('recording')
+    // Everything of this press is in here, so what the quick listener hears can be a beginning. Something
+    // harmless is done at once, and an ordinary command goes to Claude while the large one still writes.
+    const quick = more || speech.writing !== 1 || !quickHasTime() ? null : quickTranscribe(audio, type, likelyWords()).catch(() => null)
+    // One after the other: at the same time on one card they make each other slow.
+    const write = () => whisperTranscribe(audio, type, likelyWords()).catch(() => ({ text: null }))
+    const large = quick ? quick.then(write) : write()
+    const early = quick?.then(async (heard) => {
+      if (!heard?.text || over || !dive.remote || !phones.list.length) return null
+      // What he said before it goes first. While something runs this can only be a stop.
+      if ((first || dive.busy) && guess.doesAtOnce(heard.text, heard.sure)) return heard
+      await guess.offer(heard.text, { key, from: 'phone', press, stops: mine, saidAt: said, ended, sure: heard.sure, still: () => !over })
+      return null
+    })
+    const { text, sure } = await Promise.race([large, ...(early ? [early.then((heard) => heard ?? large)] : [])]).finally(() => inHand--)
+    over = true
+    if (!text || dutch.isNoise(text)) void guess.drop('it was nothing', 'phone')
     // Switched off or forgotten while the speech was being written out.
     if (!dive.remote || !phones.list.length) return written()
     // Not the same as silence: something was said, and it is not known what.
@@ -108,7 +130,7 @@ const phoneHooks = {
       return refresh(more || dive.busy ? {} : { reply: 'Ik verstond je niet. Probeer het nog eens.' })
     }
     // Counted as written out once it is in the queue, so nobody misses it.
-    await handle(text, { from: 'phone', mine, saidAt: said, during, press, pressedAt: pressed, ended, sure, registered: written }).finally(written)
+    await handle(text, { from: 'phone', mine, saidAt: said, during, press, pressedAt: pressed, ended, sure, key, registered: written }).finally(written)
   },
   /** The button went down. */
   pressed() {

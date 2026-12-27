@@ -48,6 +48,7 @@ globalThis.DESK = async (message, out) => {
     return ok(status())
   }
   if (paused()) return no('Blocked(Paused)')
+  if (name === 'desktop_observe' && screen.asleep) motor.oldPictures = (motor.oldPictures ?? 0) + 1
   if (name === 'desktop_observe') return ok({ width: 1440, height: 840, bounds: display.bounds, monitors: [display], active_window: { app: screen.app, title: screen.title, bounds: display.bounds } }, true)
   if (name === 'overlay_annotate') {
     motor.drawn = given.shapes.length
@@ -114,6 +115,11 @@ globalThis.READER = async ({ id, cmd, ...asked }, out) => {
   const say = (answer) => out({ id, ...answer })
   const now = `${screen.hwnd} ${screen.picture}`
   const { hwnd, title, process, app, items } = screen
+  if (cmd === 'wake') {
+    const was = !screen.asleep
+    screen.asleep = false
+    return say({ on: true, was })
+  }
   if (cmd === 'list') return say({ process, app, items })
   if (cmd === 'focus') return say({ hwnd: String(hwnd), window: title, process, app, class: screen.class ?? '', admin: screen.admin, role: screen.role ?? 'AXTextArea', label: screen.label ?? 'Field', control: 'Edit/1', inside: '', password: screen.password, value: screen.value ?? '' })
   if (cmd === 'address') return say({ address: screen.address ?? '' })
@@ -154,7 +160,8 @@ globalThis.READER = async ({ id, cmd, ...asked }, out) => {
 // -- Claude --------------------------------------------------------------------------------
 /** `brain(words, use)` gives the reply. `use(steps, done)` calls the tool and gives what it says. */
 /** `inside`: messages that came in while a turn ran. `sentBack`: what the Stop hook wanted first. */
-export const claude = { brain: async () => 'Klaar.', tokens: 5000, got: [], cleared: 0, inside: [], sentBack: [], gears: [], results: 0, asides: true }
+/** `writes`: how many ms it takes to write one step. Then the steps come in one by one, before the call. */
+export const claude = { writes: 0, brain: async () => 'Klaar.', tokens: 5000, got: [], cleared: 0, inside: [], sentBack: [], gears: [], results: 0, asides: true }
 globalThis.CLAUDE = (prompt, options) => {
   const [results, waiting] = [[], []]
   let [more, next, cut] = [null, null, null]
@@ -165,8 +172,50 @@ globalThis.CLAUDE = (prompt, options) => {
   /** Words between two calls. */
   claude.say = (text) => give({ type: 'assistant', message: { model: 'pretend', content: [{ type: 'text', text }], usage: { input_tokens: claude.tokens } } })
   const hook = options.hooks.PostToolUse[0].hooks[0]
+  const announce = options.hooks.PreToolUse?.[0].hooks[0]
+  const event = (one) => give({ type: 'stream_event', event: one })
+  let calls = 0
+  /** Writes a call the way the real one comes in. `until`: cut off after so many steps. */
+  claude.write = async (steps, { done, until = Infinity, id = `call-${++calls}`, ms = claude.writes } = {}) => {
+    event({ type: 'message_start', message: {} })
+    event({ type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id, name: 'mcp__mac__do', input: {} } })
+    const piece = (partial_json) => event({ type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json } })
+    piece('{"steps":[')
+    for (const [i, step] of steps.entries()) {
+      if (i >= until) return id
+      const text = (i ? ',' : '') + JSON.stringify(step)
+      piece(text.slice(0, 7))
+      await wait(ms)
+      piece(text.slice(7))
+    }
+    piece(`]${done === undefined ? '' : `,"done":${JSON.stringify(done)}`}}`)
+    event({ type: 'content_block_stop', index: 0 })
+    event({ type: 'message_stop' })
+    return id
+  }
   const stopHook = options.hooks.Stop?.[0].hooks[0]
   const ended = new Error('the turn ended in the hook')
+  /** What Claude Code says just before a call goes to the tool, or is refused. */
+  claude.announce = async (id) => announce?.(typeof id === 'object' ? id : { tool_use_id: id })
+  /** Any piece of the line, for tests that write calls in their own way. */
+  claude.event = event
+  /** The same for a drawing: stroke by stroke. */
+  claude.strokes = async (steps, { id = `call-${++calls}`, ms = 50, until = Infinity, half } = {}) => {
+    event({ type: 'message_start', message: {} })
+    event({ type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id, name: 'mcp__mac__do', input: {} } })
+    const piece = (partial_json) => event({ type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json } })
+    const [{ paint: { strokes, ...pen } }] = steps
+    piece(`{"steps":[{"paint":{${Object.entries(pen).map(([key, value]) => `${JSON.stringify(key)}:${JSON.stringify(value)},`).join('')}"strokes":[`)
+    for (const [i, stroke] of strokes.entries()) {
+      if (i >= until) return id
+      await wait(ms)
+      piece((i ? ',' : '') + JSON.stringify(stroke))
+      if (i === strokes.length - 2) half?.()
+    }
+    piece(']}}]}')
+    event({ type: 'message_stop' })
+    return id
+  }
   void (async () => {
     for await (const message of prompt) {
       waiting.push(message)
@@ -186,7 +235,9 @@ globalThis.CLAUDE = (prompt, options) => {
       }
       const { text } = content[0]
       claude.got.push(text)
-      const use = async (steps, done, more = {}) => {
+      const use = async (steps, done, { id, ...more } = {}) => {
+        if (claude.writes && !id) id = await claude.write(steps, { done })
+        await claude.announce(id ?? `call-${++calls}`)
         const { content: said } = await globalThis.DO({ steps, done, ...more })
         // As Claude Code does it: a message that waits is read when the call has ended, in the same turn.
         const words = claude.asides ? waiting.splice(0).map(({ message }) => message.content[0].text) : []
@@ -251,6 +302,46 @@ await wait(60)
 
 /** Said at the computer, and just finished. */
 export const voice = (text) => dive.handle(text, { mine: state().stops, saidAt: Date.now() - 900, during: state().listOf, ended: Date.now() - 1 })
+/**
+ * Talks into the microphone of the computer, in real time. `parts` are what he says and the pauses in
+ * ms: ['open de map', 300, 'met offertes']. The quick listener hears it after 60 ms, the large one after 330.
+ */
+export async function speak(parts, { quick = (text) => text, large = (text) => text, end = 1300, ms = 60 } = {}) {
+  const feed = (speak.feed ??= dive.listen())
+  const loud = Buffer.alloc(960)
+  for (let i = 0; i < 960; i += 2) loud.writeInt16LE(i % 4 ? 6000 : -6000, i)
+  const soft = Buffer.alloc(960)
+  const said = []
+  const now = () => said.join(' ')
+  globalThis.QUICK = async () => {
+    const text = now()
+    await wait(ms)
+    return { text: quick(text), sure: 0 }
+  }
+  globalThis.HEARS = () => large(now())
+  const times = {}
+  const begun = Date.now()
+  let frame = 0
+  // A frame of 30 ms at a time, by the clock and not by the timers.
+  const play = async (sound, ms) => {
+    for (const until = frame + Math.round(ms / 30); frame < until; ) {
+      feed(sound)
+      const ahead = begun + ++frame * 30 - Date.now()
+      if (ahead > 0) await wait(ahead)
+    }
+  }
+  await play(soft, 150)
+  for (const part of parts) {
+    if (typeof part === 'number') await play(soft, part)
+    else {
+      said.push(part)
+      await play(loud, Math.max(390, part.length * 30))
+    }
+  }
+  times.last = Date.now()
+  await play(soft, end)
+  return times
+}
 /** Said on the phone while press `press` goes on, or as its last piece. */
 export const talk = (text, { press = 'p', more = false, ms = 200, ago = 1000, pressed = Date.now() - ago - 100 } = {}) => void dive.phoneHooks.talk({ text, ms }, 'audio/webm', { said: Date.now() - ago, pressed, press, more })
 /** What the phone shows. */

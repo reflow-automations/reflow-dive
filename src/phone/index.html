@@ -52,7 +52,7 @@
   <div id="more">
     <div id="screens" role="group" aria-label="Kies een scherm" hidden></div>
     <div id="caption"><span id="screenNote">Nog geen beeld</span><button id="wipe" hidden>Wis tekening</button><button id="live" aria-pressed="true">Zet beeld stil</button></div>
-    <div id="after"><button id="wrong" hidden>Dat ging fout</button><button id="aloud" aria-pressed="false">Lees voor: uit</button></div>
+    <div id="after"><button id="wrong" hidden>Dat ging fout</button><button id="aloud" aria-pressed="false">Lees voor: uit</button><button id="install" hidden>Zet op beginscherm</button></div>
     <form id="textForm">
       <input id="text" placeholder="Of typ hier" aria-label="Opdracht typen" autocomplete="off" maxlength="2000">
       <button>Stuur</button>
@@ -70,6 +70,25 @@
   <p id="why"></p>
   <p id="left"></p>
   <div id="choice"><button id="no">Nee</button><button id="yes">Ja</button></div>
+</dialog>
+<dialog id="how" aria-labelledby="howTitle">
+  <h2 id="howTitle">Zet Reflow Dive op je beginscherm</h2>
+  <ol id="howAndroid">
+    <li>Sluit dit bericht en veeg op de pagina naar beneden. De balk van je browser komt dan terug.</li>
+    <li>Druk rechtsboven op de drie puntjes.</li>
+    <li>Kies <b>Toevoegen aan startscherm</b> of <b>App installeren</b>.</li>
+  </ol>
+  <ol id="howApple" hidden>
+    <li>Druk op het deelteken: het vierkant met de pijl omhoog.</li>
+    <li>Kies <b>Zet op beginscherm</b>.</li>
+  </ol>
+  <ol id="howFound" hidden>
+    <li>Ga naar het beginscherm van je telefoon.</li>
+    <li>Veeg omhoog. Je ziet dan al je apps.</li>
+    <li>Zoek op <b>Dive</b>.</li>
+    <li>Houd het icoon vast en kies <b>Toevoegen aan startscherm</b>.</li>
+  </ol>
+  <button id="howClose" class="main">Begrepen</button>
 </dialog>
 <script src="/app.js"></script>
 </body>

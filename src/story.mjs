@@ -70,6 +70,8 @@ export class Story {
     if (!entry) return
     this.mark('reply')
     this.now = null
+    // It was begun early, and he said something else. For him there was no command.
+    if (entry.dropped) return
     Object.assign(entry, { reply, ok, corrected, ended: this.clock() })
     this.done.push(entry)
     this.done.splice(0, this.done.length - this.keep)

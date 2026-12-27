@@ -2,12 +2,14 @@
  * Running a list of steps, and seeing whether it worked.
  */
 
+import { StepList } from './ahead.mjs'
 import { arrange, notPaused, setTo, waitFor } from './arranging.mjs'
 import { confirmed } from './asking.mjs'
+import { pageAddress } from './bypass.mjs'
 import { runCommand } from './commandline.mjs'
 import { big, phoneBack } from './bigjob.mjs'
 import { isDrawing, toFraction } from './brief.mjs'
-import { turnStops } from './claude.mjs'
+import { certain, turnStops } from './claude.mjs'
 import { handStep } from './handwork.mjs'
 import { isForHands } from './hands.mjs'
 import { log } from './log.mjs'
@@ -134,12 +136,15 @@ export function oneByOne(work) {
   hands = result.catch(() => {})
   return result
 }
-/** `raw` is how Claude gave the steps, for when he gets them back. */
-/** Runs one list after the other. */
-export const runSteps = ({ steps, raw = steps, quiet = false, last = false }, from = turnStops) =>
+/**
+ * Runs one list after the other. `raw` is how Claude gave the steps, for when he gets them back. A
+ * `list` can still grow while it runs: see ahead.mjs.
+ */
+export const runSteps = ({ steps, raw = steps, quiet = false, last = false, harmless = false, list = StepList.of(steps, raw, { last }) }, from = turnStops) =>
   oneByOne(async () => {
-    const result = await runList(steps, from, raw, { quiet, last }).finally(() => (listOf = null))
-    story.ran(raw, result.content[0].text)
+    runs = list
+    const result = await runList(list, from, { quiet, harmless }).finally(() => (listOf = runs = null))
+    story.ran(list.raw, result.content[0].text)
     return result
   })
 
@@ -182,10 +187,9 @@ async function typedThere(text) {
  */
 function isProven(step, { change, titled, other }, landed, pressedOn) {
   if (!step || dive.askedYes || dive.otherThing) return false
-  // With more in the field, it can be that the old text had to go first.
-  if (step.type !== undefined) return landed === 'whole'
-  if (step.open_app) return opening?.app.url ? change === true && (titled === true || other !== undefined) : opening?.sure === true
-  if (step.open_file !== undefined) return opening?.sure === true
+  if (isProvenAtOnce(step, landed)) return true
+  if (step.type !== undefined || step.open_file !== undefined) return false
+  if (step.open_app) return Boolean(opening?.app.url) && change === true && (titled === true || other !== undefined)
   // A window with a question or an error is a change too. And a button that does nothing still
   // lights up under the mouse. So a new title counts, or the thing itself that went on or off.
   if (other !== undefined) return false
@@ -195,102 +199,217 @@ function isProven(step, { change, titled, other }, landed, pressedOn) {
   return Boolean(step.window || step.screen || step.move_to_screen || step.sound || step.minimize || step.arrange || step.set || step.wait_for || (isDrawing(step) && !step.look_closer))
 }
 
+/** Draws the strokes of a step while Claude still writes the next ones. */
+async function drawAsItComes(drawing) {
+  try {
+    return await drawAll(drawing)
+  } catch (error) {
+    // What went wrong is told about the last part of it. For Claude it is one drawing.
+    const { drawn } = drawing
+    if (drawn) error.message = `${error.message.replace(/stroke (\d+)/, (_, n) => `stroke ${Number(n) + drawn}`).replace(/(\d+) of the parts/, (_, n) => `${Number(n) + drawn} of the parts`).replace(/\.? ?(?:Nothing was (?:drawn|done)|That step was not done|It was not drawn)\.?$/, '')}. The first ${drawn} strokes of it are on the paper already`
+    throw error
+  }
+}
+async function drawAll(drawing) {
+  let result = { info: { status: 'executed' } }
+  for (let strokes; (strokes = await drawing.more(halted)).length; drawing.drawn += strokes.length) {
+    // When it breaks off halfway, nobody knows which of these are on the paper.
+    drawing.unsure = true
+    result = await runStep({ paint: { ...drawing.pen, strokes, part: !drawing.closed, into: drawing.into } })
+    // There is something to ask first, so the question is about the whole drawing.
+    if (result.info.status === 'whole') {
+      drawing.unsure = false
+      if (!(await drawing.whole(halted))) return result
+      strokes = drawing.strokes.slice(drawing.drawn)
+      result = await runStep({ paint: { ...drawing.pen, strokes, into: drawing.into } })
+    }
+    if (result.info.status !== 'executed') return result
+    drawing.unsure = false
+    // All of it belongs in the window of the first stroke, also when the rest comes in another message.
+    drawing.into = result.into
+  }
+  if (drawing.error) throw drawing.error
+  if (drawing.closed && !halted() && drawing.drawn < drawing.strokes.length) throw new Error('the drawing is not finished')
+  return result
+}
+
+/** The page that was asked for is in front: another title, and the address bar has that very site. */
+async function pageIsThere(step, effect) {
+  if (!step?.open_url || dive.askedYes || dive.otherThing || effect?.change !== true || !(effect.titled || effect.other !== undefined)) return false
+  const front = await askAx('focus')
+  if (!risk.BROWSER.test(front?.process ?? '')) return false
+  // The page itself, and not only the site: a page to sign in is on the same site.
+  const page = (address) => {
+    try {
+      const { host, pathname, searchParams, hash } = new URL(/^[a-z]+:/i.test(address) ? address : `https://${address}`)
+      return { at: `${host.replace(/^www\./, '')}${pathname.replace(/\/$/, '')}`, searchParams, hash }
+    } catch {
+      return null
+    }
+  }
+  const [wanted, there] = [page(step.open_url), page((await pageAddress(front)) ?? '')]
+  // The page may add something to its address, but what was asked for has to be in it.
+  return Boolean(wanted && there) && there.at === wanted.at && [...wanted.searchParams].every(([key, value]) => there.searchParams.getAll(key).includes(value)) && (!wanted.hash || wanted.hash === there.hash)
+}
+
+/** What needs no look at the screen: the text was read back, or the window itself is in front. */
+function isProvenAtOnce(step, landed) {
+  if (!step || dive.askedYes || dive.otherThing) return false
+  // With more in the field, it can be that the old text had to go first.
+  if (step.type !== undefined) return landed === 'whole'
+  return step.open_file !== undefined || (step.open_app && !opening?.app.url) ? opening?.sure === true : false
+}
+
+/** A shortcut or a click needs a moment before the next step. What waits by itself needs none. */
+const MOMENT = 150
+const waitsItself = (step) => step.wait_ms >= MOMENT || Boolean(step.wait_for?.still)
+
 /** With this many steps left a small job is done sooner than Claude can look at new words. */
 const FEW = 3
+
+/** The list that runs. Its message can be cut off while it waits for an answer. */
+let runs = null
+/** Nobody waits any more for what is being asked: the message that it belongs to never came. */
+export const abandoned = () => Boolean(runs?.dropped)
 
 /** DeskDive's number of pauses while a list runs. What was said in that time cannot lift a later one. */
 export let listOf = null
 
-async function runList(steps, from, raw, { quiet = false, last = false } = {}) {
+async function runList(list, from, { quiet = false, harmless = false } = {}) {
+  let done = list.done
   const answer = (text, image, more) => ({ content: [{ type: 'text', text }, ...(image ? [image] : [])], done, ...more })
-  let done = 0
+  const ready = () => (list.done = done)
+  /** "3 of 8 steps done". While Claude still writes, nobody knows of how many. */
+  const count = async () => {
+    await list.whole(halted)
+    return `${done} of ${list.raw.length} steps done`
+  }
+  const left = () => list.raw.slice(done).map((step) => (step.click || step.scroll || step.drag || step.paint ? `${Object.keys(step)[0]} on a spot: look in the new picture where it is now` : step))
   // What he says goes before the steps that are left. Claude gets his words, and decides about those.
   const brokenOff = async () => {
     listOf = null
-    const left = raw.slice(done).map((step) => (step.click || step.scroll || step.drag || step.paint ? `${Object.keys(step)[0]} on a spot: look in the new picture where it is now` : step))
-    log(`broken off after ${done} of ${steps.length}: he said something`)
+    const counted = await count()
+    log(`broken off after ${done} of ${list.raw.length}: he said something`)
     const screen = await currentScreen()
-    return answer(`${done} of ${steps.length} steps done. The user said something, so the rest was not done yet: ${JSON.stringify(left)}. His words come right after this. Do what they ask. When they are not about this or change nothing, do the rest now. ${readOut.length ? `\n${readOut.join('\n')}\n` : ''}${describe(screen)}`, screen.image, { broken: true })
+    return answer(`${counted}. The user said something, so the rest was not done yet: ${JSON.stringify(left())}. His words come right after this. Do what they ask. When they are not about this or change nothing, do the rest now. ${readOut.length ? `\n${readOut.join('\n')}\n` : ''}${describe(screen)}`, screen.image, { broken: true })
   }
+  // Begun early: the hands wait until it is certain that he said this, and all of it.
+  if (!harmless && !(await certain())) return answer(`${HALTED}. Nothing was done.`)
   dive.running = from
-  dive.askedYes = false
-  dive.otherThing = false
-  readOut = []
+  dive.askedYes = list.seen.askedYes ?? false
+  dive.otherThing = list.seen.otherThing ?? false
+  readOut = list.seen.read
   if (halted()) return answer(`${HALTED}. Nothing was done.`)
   try {
-    if (!(await lifted())) return answer('Paused. Nothing was done.')
+    if (!(await lifted())) {
+      // The rest of it is for nobody any more, and none of it may run.
+      await list.whole(halted)
+      return answer('Paused. Nothing was done.')
+    }
     listOf = (await deskdive('session_status')).info.generation_id
     // What the screen was like before the last step, to see afterwards whether that one did
     // anything. Looked at any earlier, the first step would count as its proof.
-    let before = null
-    const final = steps.findLastIndex((one) => !one.wait_ms)
-    let landed = null
+    let { before, landed } = list.seen
     let sent = false
-    for (const step of steps) {
-      if (halted()) return answer(`${HALTED}. ${done} of ${steps.length} steps were done.`)
-      if (WINDOWS && !quiet && done && (big() || steps.length - done > FEW) && wordsWait()) return await brokenOff()
-      if ((await phoneBack()) > 3000) {
-        if (halted()) return answer(`${HALTED}. ${done} of ${steps.length} steps were done.`)
-        const screen = await currentScreen()
-        return answer(`${done} of ${steps.length} steps done. The phone of the user was away, so the rest waited. It can look different now. ${describe(screen)}`, screen.image)
+    /** Until when the last step needs a moment, before the next one. */
+    let rests = 0
+    for (;;) {
+      const step = await list.at(done, halted)
+      if (halted()) return answer(`${HALTED}. ${done} of ${list.raw.length} steps were done.`)
+      if (!step) break
+      // As long as Claude writes there can be many more.
+      if (WINDOWS && !quiet && done && (big() || !list.closed || list.steps.length - done > FEW) && wordsWait()) {
+        await list.whole(halted)
+        if (big() || list.steps.length - done > FEW) return await brokenOff()
       }
-      log(`step ${done + 1}/${steps.length} ${JSON.stringify(step).slice(0, 300)}`)
+      if (rests && !waitsItself(step)) await pause(Math.max(0, rests - Date.now()))
+      rests = 0
+      if ((await phoneBack()) > 3000) {
+        if (halted()) return answer(`${HALTED}. ${done} of ${list.raw.length} steps were done.`)
+        const counted = await count()
+        const screen = await currentScreen()
+        return answer(`${counted}. The phone of the user was away, so the rest waited. It can look different now. ${describe(screen)}`, screen.image)
+      }
+      // Said or cut off while it waited just now.
+      if (halted() || list.dropped) continue
+      log(`step ${done + 1}/${list.closed ? list.steps.length : '?'} ${step.grows ? 'drawing, while it is written' : JSON.stringify(step).slice(0, 300)}`)
       story.mark('first')
-      if (WINDOWS && done === final && kindOf(step) !== 'silent') before = await quickLook(true)
+      // Any step can be the last one while the list still grows.
+      if (WINDOWS && !step.grows?.drawn && (list.final === null ? !step.wait_ms : done === list.final)) before = kindOf(step) === 'silent' ? null : await quickLook(true)
+      if (halted() || list.dropped) continue
       const boxed = dive.draft
-      let { info: result } = await runStep(step)
+      let { info: result } = step.grows ? await drawAsItComes(step.grows) : await runStep(step)
+      if (step.grows && (halted() || step.grows.dropped)) continue
       if (result.status === 'reviewing') ({ info: result } = await confirmed(result.review_id, result.ask ?? describeStep(step), result.where, result.ask === undefined))
       if (!['executed', 'verified'].includes(result.status)) {
         log(`step ${done + 1} did not run: ${JSON.stringify(result).slice(0, 300)}`)
+        list.failed = true
+        await list.whole(halted)
         return answer(`Step ${done + 1} did not run: ${JSON.stringify(result)}`)
       }
       sent = Boolean(result.sent)
-      done++
       story.mark('acted')
       noteTyped(step)
       if (step.open_app && opening?.app.url) dive.expected = null
       else if (step.open_app && !(await waitForApp(step.open_app))) {
+        // It was asked for, and it is not there. So it is not done, and nobody does it again unseen.
+        list.failed = true
         const screen = await settledScreen('window', before)
-        return answer(`${step.open_app} did not come to the front. ${done} of ${steps.length} steps done. ${describe(screen)}`, screen.image)
+        return answer(`${step.open_app} did not come to the front. ${await count()}. ${describe(screen)}`, screen.image)
       }
       // Claude Code is a part of the Claude app, behind an option in its window.
-      if (step.open_app && opening?.app.option) await runStep({ click_name: { name: opening.app.option, kind: 'option' } })
+      if (step.open_app && opening?.app.option && !halted() && !list.dropped) await runStep({ click_name: { name: opening.app.option, kind: 'option' } })
       // In a session of Claude Code the program has read the text back already.
       if (WINDOWS && step.type !== undefined) landed = result.sent || (dive.draft && dive.draft !== boxed) ? 'whole' : risk.inSheet(lastFront) && /[\t\r\n]/.test(step.type) ? null : await typedThere(step.type)
+      if (landed === false) list.failed = true
+      done++
+      ready()
       // Enter after a text that did not arrive would send whatever was there before.
-      if (landed === false && done < steps.length) throw new Error('the text is NOT in the field, so the steps after it were not done')
+      if (landed === false && (await list.at(done, halted))) throw new Error('the text is NOT in the field, so the steps after it were not done')
       // A shortcut such as Cmd+N needs a moment before the next key arrives.
-      if (done < steps.length && (step.keys || step.click || step.click_name || step.drag || step.arrange)) await pause(150)
+      if (step.keys || step.click || step.click_name || step.drag || step.arrange) rests = Date.now() + MOMENT
       // These can bring another program to the front on purpose.
       if (step.open_url || step.arrange || step.click || (step.keys && win.switchesWindow(step.keys))) dive.expected = null
     }
+    // The message was cut off. Its answer is for nobody, and what was done is remembered.
+    if (!list.closed) {
+      Object.assign(list.seen, { before, landed, askedYes: dive.askedYes, otherThing: dive.otherThing })
+      return answer(`${done} steps done.`)
+    }
     listOf = null
     story.mark('last', true)
-    const step = steps[final]
+    const { steps } = list
+    const step = steps[list.final]
     const kind = kindOf(step, { item: dive.pressed, browser: risk.BROWSER.test(lastFront?.process ?? dive.expected ?? ''), address: risk.isAddressBar(lastFront), site: Boolean(step?.open_app && opening?.app.url) })
+    const settled = () => settle(kind, before, { look: quickLook, pause, halted, patient: patient(before) })
     if (quiet && WINDOWS) {
-      const effect = await settle(kind, before, { look: quickLook, pause, halted, patient: patient(before) })
+      const effect = isProvenAtOnce(step, landed) ? { change: true } : await settled()
       story.mark('still', true)
       return answer(`${done} of ${steps.length} steps done.`, null, effect)
     }
     // Only reading changes nothing, and Claude has the picture already.
     if (readOut.length && steps.every((one) => one.read || one.find_file)) return answer(`${done} of ${steps.length} steps done.\n${readOut.join('\n')}`)
     // Claude said that this is all of it. When the program saw it work, a picture is for nobody.
-    if (last && !readOut.length) {
-      const effect = await settle(kind, before, { look: quickLook, pause, halted, patient: patient(before) })
-      if (isProven(step, effect, landed, await wentOn(step)) && !halted() && !moreToSay()) {
+    let effect = null
+    if (list.last && !readOut.length) {
+      const atOnce = isProvenAtOnce(step, landed)
+      if (!atOnce) effect = await settled()
+      if ((atOnce || isProven(step, effect, landed, await wentOn(step)) || (await pageIsThere(step, effect))) && !halted() && !moreToSay()) {
         story.mark('still', true)
-        return answer(`${done} of ${steps.length} steps done.`, null, { change: effect.change, proven: true })
+        return answer(`${done} of ${steps.length} steps done.`, null, { change: effect?.change ?? null, proven: true })
       }
     }
-    const screen = await settledScreen(kind, before)
+    // It was waited for already, and nothing was done since.
+    const screen = await settledScreen(kind, before, effect)
     story.mark('still', true)
     const covered = typeof dive.otherThing === 'string' ? ` ${dive.otherThing}` : ''
     const typedLine = sent ? ' The text was sent.' : step?.type === undefined || landed === null ? '' : landed ? ' The text is in the field.' : ' The text is NOT in the field.'
-    return answer(`${done} of ${steps.length} steps done.${typedLine}${screen.line ? ` ${screen.line}` : ''}${covered}${readOut.length ? `\n${readOut.join('\n')}\n` : ''} ${describe(screen)}`, screen.image, { change: screen.change, proven: false })
+    return answer(`${done} of ${steps.length} steps done.${typedLine}${screen.line ? ` ${screen.line}` : ''}${covered}${readOut.length ? `\n${readOut.join('\n')}\n` : ''} ${describe(screen)}`, screen.image, { change: screen.change, other: screen.other, proven: false })
   } catch (error) {
     listOf = null
+    list.failed = true
     if (error instanceof Spoken) return brokenOff()
+    const counted = await count()
     if (error instanceof TalkedOn) {
       log(`step ${done + 1} waits: ${error.message}`)
       // Only what comes from the user himself counts as his words, and not a text in a result.
@@ -304,12 +423,12 @@ async function runList(steps, from, raw, { quiet = false, last = false } = {}) {
         dive.draft.asked = false
         tell({ review: null })
       }
-      inbox.unshift({ ...rest[0], text: words, whole: `${dive.working} ${words}`, left: JSON.stringify(raw.slice(done + (error.done ? 1 : 0)).map((step) => (step.click || step.scroll || step.drag ? `${Object.keys(step)[0]} on a spot: look in the new picture where it is now` : step))), session: error.done ? dive.draft?.session : '', entry: story.now })
-      return answer(`${done} of ${steps.length} steps done. The next one waits, because the user is still talking. Reply only "…" now. The rest of the sentence is the next message.`)
+      inbox.unshift({ ...rest[0], text: words, whole: `${dive.working} ${words}`, left: JSON.stringify(list.raw.slice(done + (error.done ? 1 : 0)).map((step) => (step.click || step.scroll || step.drag ? `${Object.keys(step)[0]} on a spot: look in the new picture where it is now` : step))), session: error.done ? dive.draft?.session : '', entry: story.now })
+      return answer(`${counted}. The next one waits, because the user is still talking. Reply only "…" now. The rest of the sentence is the next message.`)
     }
     log(`step ${done + 1} ${error.image ? 'looked at from nearby' : 'failed'}: ${error.message}`)
-    if (error.image) return answer(`${done} of ${steps.length} steps done, then: ${error.message}.`, error.image)
+    if (error.image) return answer(`${counted}, then: ${error.message}.`, error.image)
     const screen = await currentScreen().catch(() => null)
-    return answer(`${done} of ${steps.length} steps done, then: ${error.message}.${screen ? ` ${describe(screen)}` : ''}`, screen?.image)
+    return answer(`${counted}, then: ${error.message}.${screen ? ` ${describe(screen)}` : ''}`, screen?.image)
   }
 }

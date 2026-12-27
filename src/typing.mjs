@@ -39,8 +39,8 @@ export function noteTyped(step) {
 
 export const OWN_PAGE = 'BLOCKED: this is the page for the phone of the user. It is not opened on this computer. Nothing was done'
 
-/** A text longer than this is pasted. */
-const PASTES = 60
+/** A text longer than this is pasted. Shorter ones are for fields that show something with every letter. */
+const PASTES = 24
 
 /** Types or presses in an ordinary app, and holds what would send, delete or run something. */
 async function typeSafely(step, chord, front) {

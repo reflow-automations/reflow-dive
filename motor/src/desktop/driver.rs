@@ -1,3 +1,4 @@
+// Modified by the Claude Dive project (2026): a short rest before scrolling, and a faster way to a click.
 //! Native drivers speak physical pixels. This module owns observation identity,
 //! serialization of primitives, and the lifetime of synthetic inputs.
 
@@ -243,7 +244,10 @@ impl<D: Driver> Action<'_, D> {
         if dx.hypot(dy) <= 3.0 {
             return self.motion(target);
         }
-        self.travel(id, (x, y), target, monitors).await
+        // Claude Dive: half as long as it was. It still shows where the pointer goes, and a page still
+        // sees it come. A drag keeps its own, slower speed.
+        let duration_ms = (45.0 + 0.10 * dx.hypot(dy)).clamp(45.0, 110.0).round() as u64;
+        self.travel(id, (x, y), target, monitors, duration_ms).await
     }
 
     async fn travel(
@@ -252,13 +256,13 @@ impl<D: Driver> Action<'_, D> {
         from: (i32, i32),
         to: (i32, i32),
         monitors: &[MonitorInfo],
+        duration_ms: u64,
     ) -> Result<(), DesktopError> {
         if from == to {
             return Ok(());
         }
         let dx = f64::from(to.0) - f64::from(from.0);
         let dy = f64::from(to.1) - f64::from(from.1);
-        let duration_ms = (90.0 + 0.20 * dx.hypot(dy)).clamp(90.0, 220.0).round() as u64;
         let steps = (duration_ms * 60).div_ceil(1000).max(1);
         let started = Instant::now();
         let mut last = from;
@@ -333,7 +337,9 @@ impl<D: Driver> Action<'_, D> {
                 let to = to.to_pixel(bounds)?;
                 self.motion(from)?;
                 self.set(Held::Button(*button), true)?;
-                self.travel(id, from, to, &monitors).await?;
+                let far = f64::from(to.0 - from.0).hypot(f64::from(to.1 - from.1));
+                let duration_ms = (90.0 + 0.20 * far).clamp(90.0, 220.0).round() as u64;
+                self.travel(id, from, to, &monitors, duration_ms).await?;
                 self.set(Held::Button(*button), false)?;
             }
             Primitive::Scroll { target, delta } => {

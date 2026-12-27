@@ -17,7 +17,7 @@ import * as risk from './risk.mjs'
 import { REVIEW_SECONDS } from './settings.mjs'
 import { wipe } from './showing.mjs'
 import { dive, halted, HALTED, news, pause, tell } from './state.mjs'
-import { oneByOne, runStep } from './steps.mjs'
+import { abandoned, oneByOne, runStep } from './steps.mjs'
 import { keyboardOwner } from './terminals.mjs'
 import { field, typedIn, typeStep } from './typing.mjs'
 
@@ -58,15 +58,19 @@ export async function confirmed(reviewId, what, where, own = false) {
   say(`  ${what}`)
   bar.show(t(`${what}? Say yes`, `${what}? Zeg ja`), REVIEW_SECONDS * 1000)
   try {
-    if (own && (await skips(what))) {
+    if (own && !abandoned() && (await skips(what)) && !abandoned()) {
       dive.yesBySelf = reviewId
       await rpc('deskdive/confirm', { review_id: reviewId })
     }
+    // Every pause gives another number, and a yes does not. So a no is seen, also when it was very short.
+    const { info: held } = await deskdive('session_status')
     for (;;) {
+      // Its message was cut off, so the answer would be for nobody. That counts as a no.
+      if (abandoned() && review !== null && !refused) await refuse()
       await pause(120)
       const { info } = await deskdive('session_status')
       if (info.review_id === reviewId) continue
-      if (info.state === 'paused' || info.state === 'terminated') throw new Error(NOT_CONFIRMED)
+      if (info.generation_id !== held.generation_id || info.state === 'paused' || info.state === 'terminated') throw new Error(NOT_CONFIRMED)
       if (dive.confirmFailed) throw new Error(`the user said yes, but it could not be done: ${dive.confirmFailed}`)
       dive.askedYes = true
       dive.lastAsk = null
@@ -156,6 +160,8 @@ export function dropDraft() {
 export const isAboutDraft = (text) => /send|stuur|verzend/i.test(text) && !dive.draft.refused && given <= (dive.draft.given ?? given)
 export async function approve(text) {
   if (review !== null) {
+    // The message that it belongs to was cut off, so there is nothing to say yes to.
+    if (abandoned()) return refuse()
     dive.yesBySelf = review
     const { error } = await rpc('deskdive/confirm', { review_id: review })
     if (error) dive.confirmFailed = error.message

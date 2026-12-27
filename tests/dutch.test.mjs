@@ -118,3 +118,13 @@ test('a stop with more words around it, while something runs', () => {
   for (const text of ['Oké, stop maar met de puzzel. Ik zie al dat het je prima lukt.', 'Stop ermee', 'Nee stop daar maar mee', 'Hou op met tekenen', 'Je mag stoppen met de puzzel']) assert.ok(dutch.stopsJob(text), text)
   for (const text of ['Stop de muziek', 'Stop met tekenen en open Slack', 'Zet de bus bij de stop', 'Moet ik stoppen met de puzzel?', 'Ga door met de puzzel']) assert.ok(!dutch.stopsJob(text), text)
 })
+
+test('a stop with a remark behind it stops the job', () => {
+  for (const text of ['Ja, stop maar, ik ben tevreden.', 'Ja stop maar, ik ben tevreden.', 'Stop maar. Het is goed zo.', 'Oké, stop nu, het is genoeg zo']) assert.equal(dutch.stopsJob(text), true, text)
+  for (const text of ['Stop de muziek', 'Stop maar niet', 'Nee, stop niet', 'Stop, open Slack', 'Stop maar, ga eerst naar de mail', 'Stop, niet versturen', 'Stop maar, is dat goed?', 'Stop met luisteren en open Slack', 'Stop, die andere Berry.', 'Stop, het moet vrijdag zijn', 'Stop, links', 'Stop, start Spotify', 'Stop. Het bedrag moet 250 zijn.']) assert.equal(dutch.stopsJob(text), false, text)
+})
+
+test('a remark asks for nothing', () => {
+  for (const text of ['Oké, duidelijk.', 'Ehm...', 'Oh ja, goed punt.'.replace('ja, ', ''), 'Top.', 'Ah, netjes.']) assert.equal(dutch.isRemark(text), true, text)
+  for (const text of ['Ja.', 'Oké, open Slack', 'Duidelijk?', 'Goed', 'Nee', 'Mooi weer vandaag', 'Prima']) assert.equal(dutch.isRemark(text), false, text)
+})

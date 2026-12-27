@@ -10,7 +10,7 @@ const shell = (front) => shellReason({ ...front, inside: '', label: '' })
 const point = { x: z.number().min(0), y: z.number().min(0) }
 const steps = handSteps(z, point)
 const picture = { width: 1440, height: 810 }, bounds = { x: 1920, y: -200, width: 2560, height: 1440 }
-const house = { paint: { strokes: [{ box: [500, 400, 800, 600] }, { line: [[500, 400], [650, 280], [800, 400]] }, { oval: [1000, 200, 60, 60] }, { curve: [[300, 620], [500, 640], [900, 615], [1100, 640]] }] } }
+const house = { paint: { strokes: [{ box: [500, 400, 800, 600] }, { line: [[500, 400], [650, 280], [800, 400]] }, { oval: [940, 140, 1060, 260] }, { curve: [[300, 620], [500, 640], [900, 615], [1100, 640]] }] } }
 
 test('the steps read what Claude would write, and nothing else', () => {
   assert.ok(steps.paint.safeParse(house).success)
@@ -26,7 +26,7 @@ test('positions go from the picture to the right display', () => {
   assert.equal(acts[2].stroke.length, 17); assert.deepEqual(acts[2].stroke[0], acts[2].stroke[16]); assert.ok(acts[2].curve)
   assert.deepEqual(pressesOf(acts).length, 4)
   assert.throws(() => handFractions({ paint: { strokes: [{ line: [[0.4, 0.5], [0.6, 0.7]] }] } }, picture), /not fractions/)
-  assert.throws(() => handFractions({ paint: { strokes: [{ oval: [20, 20, 60, 60] }] } }, picture), /outside the picture/)
+  assert.throws(() => handFractions({ paint: { strokes: [{ oval: [-40, -40, 80, 80] }] } }, picture), /outside the picture/)
   assert.throws(() => handFractions({ paint: { strokes: [{ line: [[1500, 20]] }] } }, picture), /outside/)
   assert.throws(() => handFractions(house, null), /no picture/)
   assert.deepEqual(actsFor({ scroll: { x: 0.5, y: 0.5, direction: 'left', amount: 5 } }, bounds), [{ wheel: [3200, 520], steps: -5, sideways: true }])

@@ -20,6 +20,7 @@ On top of the table below, for Windows:
 | `src/overlay/bar.rs`, `src/overlay/voice.rs`, `src/overlay/render.rs`, `src/overlay/native.rs`, `src/overlay/layout.rs`, `src/overlay/mod.rs`, `src/mcp.rs`, `src/control/mod.rs`, `src/control/owner.rs` | A Bypass button for a host that says whether its bypass is on, with an orange edge while it is. A press is only passed on to the host. |
 | `src/desktop/win32/input.rs` | A click of the host's own drawing hand does not press buttons of the bar either. |
 | `src/control/native.rs` | Opening a link no longer counts as failed, because `explorer.exe` always reports 1. |
+| `src/desktop/driver.rs`, `src/desktop/win32.rs`, `Cargo.toml`, `tests/sensory_fluidity_suite.rs` | The pointer takes half the time to get to a click. A drag keeps its speed. Windows gives this program a clock of 1 ms, so the rest between two letters is the 15 ms that was meant. |
 
 Claude Dive builds DeskDive from commit `bea062db9e93bc136875e3a00cb411fd57bcabb8` with
 `patches/deskdive.patch`. Each changed file says so at the top, as the Apache

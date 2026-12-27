@@ -8,11 +8,12 @@ import { review } from './asking.mjs'
 import { bar, muted } from './bar.mjs'
 import { aboutNow, handle } from './commands.mjs'
 import * as dutch from './dutch.mjs'
+import * as guess from './guess.mjs'
 import { fail, log, say } from './log.mjs'
 import { quickSteps } from './quick.mjs'
 import { askAx } from './reader.mjs'
 import { likelyWords, lookAhead, lookUpNames } from './screen.mjs'
-import { whisperHasTime, whisperTranscribe } from './speech.mjs'
+import { quickHasTime, quickTranscribe, whisperHasTime, whisperTranscribe } from './speech.mjs'
 import { phoneByItself } from './phone.mjs'
 import { phoneWanted } from './startup.mjs'
 import { BADLY, dive, heardByPhone } from './state.mjs'
@@ -33,6 +34,10 @@ const MIN_VOICED = frames(300)
 const SHORTEST = frames(150)
 /** After this pause the words so far are written out on the side. They tell what the pause means. */
 const EARLY = frames(240)
+/** After this one the quick listener writes them out, so that Claude can begin. See guess.mjs. */
+const QUICK = frames(120)
+/** When Claude has begun already, waiting a little longer costs nothing, and cuts fewer sentences in two. */
+const BEGUN = frames(850)
 /** A sentence that is clearly not finished gets this much time to go on. */
 const LATEST = frames(1800)
 const MAX_LENGTH = frames(25_000)
@@ -70,31 +75,41 @@ function wav(pcm) {
 }
 
 /** Cuts the open microphone into utterances, against a floor that follows the room. */
-function utterances(onUtterance) {
+export function utterances(onUtterance) {
   let floor = 150
   let recent = []
   let clip = null
+  /** How much of the clip is from before his first word. When he began to talk decides what a "ja" is for. */
+  let lead = 0
   let loudRun = 0
   let quietRun = 0
   let voiced = 0
   let count = 0
   /** The words so far, written out in a pause: { words, text, means }. Gone when he talks on. */
   let early = null
+  /** The same from the quick listener: { text, sure, atOnce }. It is asked once in every pause. */
+  let quick = null
   /** Loud frames in a row, and soft ones after the words were sent to be written out. */
   let run = 0
   let soft = 0
   /** Where he went on after a pause that would have ended an ordinary sentence. */
   let again = 0
 
+  /** Says which recording some words are from. */
+  let key = Symbol('recording')
+
   return (frame) => {
     if (muted) {
-      clip = early = null
+      if (guess.guessing()) void guess.drop('the microphone went off', 'pc')
+      clip = early = quick = null
       again = run = soft = 0
       recent = []
       return
     }
     const level = loudness(frame)
     const loud = level > Math.max(floor * 3, 250)
+    // That sentence is certain already, so this frame can be the start of something new.
+    if (clip && quick?.atOnce) finish()
     if (++count % 2 === 0) bar.sound(level, floor, Boolean(clip) && quietRun < 10)
     if (!clip) {
       floor = level < floor ? floor * 0.9 + level * 0.1 : floor * 0.995 + level * 0.005
@@ -102,6 +117,8 @@ function utterances(onUtterance) {
       if (recent.length > PRE_ROLL) recent.shift()
       loudRun = loud ? loudRun + 1 : 0
       if (loudRun >= START) {
+        // Right after another sentence there is less in front of the first word.
+        lead = recent.length - loudRun
         clip = recent
         recent = []
         voiced = loudRun
@@ -117,25 +134,53 @@ function utterances(onUtterance) {
     if (loud && (quietRun < END || run >= START)) {
       if (quietRun >= END) again = clip.length - run
       quietRun = 0
-      early = null
+      early = quick = null
+      // One tick in the room is not a voice, but this is: he goes on.
+      if (run >= START && guess.guessing()) void guess.drop('he goes on', 'pc')
     } else quietRun++
     // Soft words after the loud ones belong to the sentence too. Then the whole clip counts.
     // Later than that it is the start of something new.
     if (!early) soft = 0
     else if (quietRun < END && level > Math.max(floor * 1.8, 150)) soft++
     if (early && soft >= frames(150)) early = { failed: true }
+    if (!quick && quietRun >= QUICK && quietRun < END && voiced >= SHORTEST && quickHasTime()) {
+      const mine = (quick = {})
+      const [recording, { stops }] = [key, dive]
+      const [begun, ended] = [Date.now() - (clip.length - lead) * FRAME_MS, Date.now() - quietRun * FRAME_MS]
+      const long = voiced >= MIN_VOICED
+      if (long) lookAhead()
+      if (long && WINDOWS && !dive.busy) dive.pointed = askAx('pointer')
+      const locked = WINDOWS ? askAx('locked') : null
+      const heard = quickTranscribe(wav(Buffer.concat(clip)), 'audio/wav', likelyWords())
+      mine.done = heard.catch(() => {})
+      heard.then(async ({ text, sure }) => {
+        // He talked on while it was written out, so it is only a part.
+        if (quick !== mine || !text || (await locked)?.locked || quick !== mine) return
+        if (guess.doesAtOnce(text, sure)) Object.assign(mine, { atOnce: true, words: { text, sure } })
+        else if (long && !heardByPhone(text, begun, ended)) await guess.offer(text, { key: recording, stops, saidAt: begun, ended, sure, still: () => quick === mine })
+      }).catch(() => {})
+    }
     if (quietRun === EARLY && voiced >= MIN_VOICED && whisperHasTime()) {
-      const mine = (early = { words: whisperTranscribe(wav(Buffer.concat(clip)), 'audio/wav', likelyWords()) })
+      // One after the other: at the same time on one card they make each other slow.
+      const sound = wav(Buffer.concat(clip))
+      const write = () => whisperTranscribe(sound, 'audio/wav', likelyWords())
+      const mine = (early = { words: quick?.done ? quick.done.then(write) : write() })
       mine.words.then(({ text }) => Object.assign(mine, { text, means: pauseMeans(text) }), () => Object.assign(mine, { failed: true }))
-      lookAhead()
-      if (WINDOWS && !dive.busy) dive.pointed = askAx('pointer')
+      if (!quick) lookAhead()
+      if (WINDOWS && !dive.busy && !quick) dive.pointed = askAx('pointer')
     }
     // While the words are on their way there is nothing to win by ending it.
-    const enough = !early || early.failed ? END : early.means === undefined ? LATEST : { over: EARLY, 'not finished': LATEST }[early.means] ?? END
-    if (quietRun < enough && clip.length < MAX_LENGTH) return
+    const enough = !early || early.failed ? END : early.means === undefined ? LATEST : { over: EARLY, 'not finished': LATEST }[early.means] ?? (guess.guessing() ? BEGUN : END)
+    // Not in the middle of a sound that can be his voice again: a moment later that is known.
+    if ((quietRun >= enough && !run) || clip.length >= MAX_LENGTH) finish()
+  }
+
+  function finish() {
     // The clip starts a little before the first word.
-    if (voiced >= SHORTEST) onUtterance(early && !early.failed ? early.words : wav(Buffer.concat(clip)), Date.now() - (clip.length - PRE_ROLL) * FRAME_MS, Date.now() - quietRun * FRAME_MS, again ? wav(Buffer.concat(clip.slice(Math.max(0, again - frames(300))))) : null, voiced < MIN_VOICED)
-    early = null
+    if (voiced >= SHORTEST) onUtterance(quick?.atOnce ? Promise.resolve(quick.words) : early && !early.failed ? early.words : wav(Buffer.concat(clip)), Date.now() - (clip.length - lead) * FRAME_MS, Date.now() - quietRun * FRAME_MS, again ? wav(Buffer.concat(clip.slice(Math.max(0, again - frames(300))))) : null, voiced < MIN_VOICED, key)
+    else void guess.drop('it was no sentence', 'pc')
+    key = Symbol('recording')
+    early = quick = null
     again = run = soft = 0
     clip = null
     loudRun = 0
@@ -188,18 +233,21 @@ async function openMicrophone(onFrame) {
   })
 }
 
-/** Listens from now on, and hands on what was said. */
-export const startListening = () =>
-  openMicrophone(
-    utterances((clip, begun, ended, tail, brief) => {
-      const [mine, during] = [dive.stops, listOf]
-      // Behind a locked screen nobody is talking to the computer.
-      const locked = WINDOWS ? askAx('locked') : null
-      const write = (sound) => whisperTranscribe(sound, 'audio/wav', likelyWords())
-      const whole = () => (Buffer.isBuffer(clip) ? write(clip) : clip)
-      // "Ga naar de", a pause, "stop": those last words stand on their own.
-      const alone = ({ text }) => isStop(text) || dutch.corrects(text) || dutch.meansNo(text)
-      const words = tail ? write(tail).then((last) => (alone(last) ? last : whole()), whole) : whole()
-      words.then(async ({ text, sure }) => ((!isStop(text) && heardByPhone(text, begun, ended)) || (await locked)?.locked || dutch.isNoise(text) || (brief && !(sure > BADLY && (isStop(text) || dutch.meansNo(text) || approves(text)))) ? undefined : handle(text, { mine, saidAt: begun, during, ended, sure })), (err) => say(`  Could not hear that: ${err.message}`))
-    }),
-  )
+/** A sentence is over: writes it out when that was not done yet, and hands it on. */
+export function onSentence(clip, begun, ended, tail, brief, key) {
+  const [mine, during] = [dive.stops, listOf]
+  // Behind a locked screen nobody is talking to the computer.
+  const locked = WINDOWS ? askAx('locked') : null
+  const write = (sound) => whisperTranscribe(sound, 'audio/wav', likelyWords())
+  const whole = () => (Buffer.isBuffer(clip) ? write(clip) : clip)
+  // "Ga naar de", a pause, "stop": those last words stand on their own.
+  const alone = ({ text }) => isStop(text) || dutch.corrects(text) || dutch.meansNo(text)
+  const words = tail ? write(tail).then((last) => (alone(last) ? last : whole()), whole) : whole()
+  words.then(async ({ text, sure }) => ((!isStop(text) && heardByPhone(text, begun, ended)) || (await locked)?.locked || dutch.isNoise(text) || (brief && !(sure > BADLY && (isStop(text) || dutch.meansNo(text) || approves(text)))) ? void guess.drop('it was not for the computer', 'pc') : handle(text, { mine, saidAt: begun, during, ended, sure, key })), (err) => {
+    void guess.drop('it could not be heard', 'pc')
+    say(`  Could not hear that: ${err.message}`)
+  })
+}
+
+/** Listens from now on. */
+export const startListening = () => openMicrophone(utterances(onSentence))

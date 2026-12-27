@@ -28,9 +28,16 @@ for (const name of ['talk', 'text', 'answer', 'stop', 'lock', 'bypass', 'gone', 
 const phones = new Phones(join(mkdtempSync(join(tmpdir(), 'dive-liggend-')), 'phones.json'))
 const remote = await startRemote({ port: 0, host: HOST, owner: OWNER, phones, hooks })
 // Stands in for Tailscale: the name, the login, the address of the phone and HTTPS.
+let newer = false
 const between = createServer((from, to) => {
   const headers = { ...from.headers, host: HOST, 'tailscale-user-login': OWNER, 'x-forwarded-for': '100.64.0.2', ...(from.headers.origin ? { origin: `https://${HOST}` } : {}) }
-  const out = request({ port: remote.port, host: '127.0.0.1', method: from.method, path: from.url, headers }, (reply) => { to.writeHead(reply.statusCode, reply.headers); reply.pipe(to) })
+  const out = request({ port: remote.port, host: '127.0.0.1', method: from.method, path: from.url, headers }, (reply) => {
+    const added = newer && from.url === '/app.js' ? '\n// newer' : ''
+    if (added) delete reply.headers['content-length']
+    to.writeHead(reply.statusCode, reply.headers)
+    reply.on('end', () => to.end(added))
+    reply.pipe(to, { end: false })
+  })
   out.on('error', () => to.destroy())
   from.pipe(out)
 })
@@ -61,6 +68,24 @@ for (const id of ['talk', 'stop', 'text', 'bypass', 'lock', 'live', 'aloud', 'wr
 assert.ok(!(await seen('menu')))
 const order = await Promise.all(['stop', 'enlarge', 'screens', 'caption', 'words', 'after', 'textForm', 'talk', 'below'].map(async (id) => (await box(id)).y))
 assert.deepEqual(order, [...order].sort((a, b) => a - b), 'upright: the same order as before')
+// On the home screen: the browser's own question when there is one, and else how to do it by hand
+assert.ok(await seen('install'))
+await page.evaluate(() => { const offer = new Event('beforeinstallprompt', { cancelable: true }); offer.prompt = async () => void (window.offers = (window.offers ?? 0) + 1); window.dispatchEvent(offer); window.kept = offer.defaultPrevented })
+await page.click('#install')
+assert.deepEqual(await page.evaluate(() => [window.kept, window.offers, document.getElementById('how').open]), [true, 1, false])
+await page.click('#install')
+await wait(200)
+await shoot('1b-beginscherm')
+assert.ok((await seen('howAndroid')) && !(await seen('howApple')))
+await page.click('#howClose')
+assert.ok(await page.evaluate(() => document.documentElement.scrollHeight >= innerHeight + 80), 'the page can be swiped, so the bar comes back')
+await page.evaluate(() => window.dispatchEvent(new Event('appinstalled')))
+assert.equal(await page.textContent('#install'), 'Waar is de app?')
+await page.click('#install')
+assert.ok((await seen('howFound')) && !(await seen('howAndroid')))
+await shoot('1c-waar-is-de-app')
+await page.click('#howClose')
+await page.evaluate(() => { document.documentElement.classList.remove('swipe'); localStorage.removeItem('installed') })
 // Upright with a keyboard that takes half the page is still upright.
 await page.setViewportSize({ width: 412, height: 380 })
 assert.ok(!(await page.evaluate(() => document.documentElement.classList.contains('game'))))
@@ -142,6 +167,21 @@ await page.setViewportSize(upright)
 await wait(300)
 assert.ok(!(await page.evaluate(() => document.documentElement.classList.contains('game'))) && (await seen('reply')) && (await seen('text')))
 await shoot('10-weer-rechtop')
+// A page that was open all the time gets what is new, but not while he types
+remote.update({ review: null, busy: false })
+await wait(300)
+const back = () => page.evaluate(() => { window.old = true; document.dispatchEvent(new Event('visibilitychange')) })
+await back()
+await wait(800)
+assert.ok(await page.evaluate(() => window.old), 'nothing new: it stays as it is')
+newer = true
+await page.fill('#text', 'half een zin')
+await back()
+await wait(800)
+assert.ok(await page.evaluate(() => window.old), 'he is typing')
+await page.fill('#text', '')
+await back()
+await until('the page renews itself', 5000, () => page.evaluate(() => !window.old && !document.getElementById('remote').hidden).catch(() => false))
 assert.deepEqual(wrong, [])
 console.log('ok', calls.map(([name]) => name).join(' '))
 await browser.close()

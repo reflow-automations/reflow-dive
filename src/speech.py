@@ -46,7 +46,9 @@ def main() -> int:
     model, where = None, "cpu"
     # The large model on the video card, when videokaart.ps1 has set that up. When the card is
     # full or its driver does not work, the small one on the processor takes over.
-    large, cuda = os.path.join(home, "model-gpu"), os.path.join(home, "cuda")
+    # The quick one next to it is only worth it on the card, and never takes the place of the other.
+    quick = "--quick" in sys.argv
+    large, cuda = os.path.join(home, "model-turbo" if quick else "model-gpu"), os.path.join(home, "cuda")
     if model_name == local and language != "en" and os.path.isfile(os.path.join(large, "model.bin")):
         try:
             import ctypes
@@ -63,6 +65,10 @@ def main() -> int:
         except Exception as exc:  # noqa: BLE001
             model = None
             sys.stdout.write(json.dumps({"note": f"the video card cannot be used, so the small model listens: {exc}"[:300]}) + "\n")
+    if quick and model is None:
+        sys.stdout.write(json.dumps({"error": "the quick model needs the video card"}) + "\n")
+        sys.stdout.flush()
+        return 1
     try:
         model = model or WhisperModel(model_name, device="cpu", compute_type=compute)
     except Exception as exc:  # noqa: BLE001

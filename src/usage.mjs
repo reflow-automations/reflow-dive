@@ -21,12 +21,15 @@ const END = '(?: (?:maar|even|nu|graag|alsjeblieft|voortaan|dan|weer|gebruiken))
 const SWITCH = new RegExp(`^${WORDS}(?:gebruik|neem|pak|zet|schakel|wissel|ga|stap|doe)(?: (?:maar|even|nu|over|om|voortaan|weer|je|jezelf|het model|model))*(?: (?:naar|op))?(?: (?:claude|het model|model))? (haiku|sonnet|sonet|sonnets|opus|hai ?koe)${END}$`)
 const WHICH = new RegExp(`^${WORDS}(?:(?:welk|wat voor|met welk) model (?:gebruik|heb|ben|draai|werk)(?: je| jij)?(?: nu| eigenlijk| mee)*|(?:welke|wat voor) modellen (?:heb je|zijn er|kan ik kiezen))$`)
 const COST = new RegExp(`^${WORDS}(?:(?:hoeveel|wat)(?: \\S+){0,5} (?:usage|joesits|jusits|verbruik|verbruikt|tokens|gekost|kost je|kost dit)(?: \\S+){0,6}|(?:laat |toon |geef )?(?:me )?(?:(?:mijn|het|de|je) )?(?:usage|verbruik)(?: (?:zien|van vandaag|van deze week|overzicht))*)$`)
+const POLITE_COST = /^(?:(?:oke|ok|en|claude|hey|zeg|kan|kun|wil|je|jij|trouwens|eens|even|van|voor|me|mij|zien|vertellen|controleren|nakijken|laten|opzoeken|zeggen)[ ,]+)*hoeveel (?:usage|verbruik|tokens)(?: \S+){1,9}$/
 /** Only about Dive itself: "wat kost dit hotel" is about something on the screen. */
 const ABOUT_THIS = /\b(?:usage|joesits|jusits|tokens)\b|\b(?:mijn|je|jouw|het) verbruik\b|^verbruik\b|\b(?:heb|hebt|heeft|verbruik|verbruikt) (?:je|jij|dive)\b/
 
 /** { model } for another one, { which: true }, { cost: true }, or null for an ordinary command. */
 export function aboutUsage(text) {
   const said = calm(text).replace(/ ?[?!.]+ ?/g, ' ').trim()
+  // "Kan je eens controleren hoeveel usage we al gebruikt hebben".
+  if (POLITE_COST.test(said) && ABOUT_THIS.test(said) && /\b(?:je|jij|we|wij|ik|dive)\b/.test(said)) return { cost: true }
   if (said.split(' ').length > 12) return null
   const other = said.match(SWITCH)?.[1]
   if (other) return { model: other.startsWith('hai') ? 'haiku' : other.startsWith('son') ? 'sonnet' : 'opus' }

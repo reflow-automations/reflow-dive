@@ -1,3 +1,4 @@
+// Modified by the Claude Dive project (2026): typing stops when another window comes in front, and a finer clock.
 //! Physical-pixel Win32 desktop. No window handles cross thread boundaries.
 
 pub(crate) mod gdi;
@@ -39,6 +40,28 @@ fn backend(error: io::Error) -> DesktopError {
 
 impl Win32Desktop {
     pub fn new() -> Result<Self, DesktopError> {
+        // Claude Dive: Windows wakes a sleeper only every 15.6 ms, so 15 ms between two letters took
+        // 29. This asks for steps of 1 ms, for this program only, until it ends.
+        // Windows 11 does not listen to that for a program without a window in sight, unless it says so.
+        unsafe {
+            use windows_sys::Win32::System::Threading::{
+                GetCurrentProcess, PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+                PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION, PROCESS_POWER_THROTTLING_STATE,
+                ProcessPowerThrottling, SetProcessInformation,
+            };
+            let state = PROCESS_POWER_THROTTLING_STATE {
+                Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+                ControlMask: PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION,
+                StateMask: 0,
+            };
+            SetProcessInformation(
+                GetCurrentProcess(),
+                ProcessPowerThrottling,
+                (&raw const state).cast(),
+                size_of::<PROCESS_POWER_THROTTLING_STATE>() as u32,
+            );
+            windows_sys::Win32::Media::timeBeginPeriod(1);
+        }
         let desktop = Self {
             core: Arc::default(),
         };

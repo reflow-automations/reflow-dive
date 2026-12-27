@@ -26,6 +26,8 @@ import { readStartMenu } from './opening.mjs'
 import { phoneByItself, phoneHooks, phones } from './phone.mjs'
 import { startReader } from './reader.mjs'
 import { canvas } from './showing.mjs'
+import * as guess from './guess.mjs'
+import { onSentence, utterances } from './microphone.mjs'
 import { dive, heardByPhone, inbox, news, speech, story } from './state.mjs'
 import { listOf } from './steps.mjs'
 
@@ -37,7 +39,11 @@ await readStartMenu()
 void claude.readReplies()
 
 export { bar, canvas, heardByPhone, inbox, news, phoneByItself, phoneHooks, phones, speech, story }
-export const { handle, stopAll } = commands
+export const { handle, stopAll, plainForClaude } = commands
+export const { offer, guessing, doesAtOnce } = guess
+/** The sound of the microphone, frame by frame. */
+export const listen = () => utterances(onSentence)
+export const listenTo = utterances
 export const setRemote = (it) => (dive.remote = it)
 export const bypassUntil = () => dive.bypassUntil
 export const setBypassUntil = (at) => (dive.bypassUntil = at)

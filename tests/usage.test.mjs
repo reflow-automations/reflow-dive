@@ -49,3 +49,8 @@ test('what is about Dive itself, and what is an ordinary command', () => {
   for (const [said, wanted] of [['Gebruik Opus', { model: 'opus' }], ['Schakel over naar Haiku.', { model: 'haiku' }], ['Zet het model op Sonnet', { model: 'sonnet' }], ['Welk model gebruik je nu?', { which: true }], ['Hoeveel usage heb je vandaag gebruikt?', { cost: true }], ['Wat heb je deze week gekost?', { cost: true }], ['Laat het verbruik zien', { cost: true }], ['Hoeveel heb je verbruikt?', { cost: true }]]) assert.deepEqual(aboutUsage(said), wanted, said)
   for (const said of ['Wat kost dit hotel?', 'Hoeveel kost de Fjord lamp?', 'Open Opus in Chrome', 'Zoek op Google naar Claude Opus', 'Ga naar het tabblad van Sonnet', 'Typ gebruik opus', 'Hoeveel kost dit?', 'Wat heeft dat gekost?', 'Hoeveel stroom verbruikt deze wasmachine volgens de pagina', 'Open mijn usage pagina van Claude']) assert.equal(aboutUsage(said), null, said)
 })
+
+test('usage, asked politely', () => {
+  for (const said of ['Kan je eens controleren hoeveel usage we al gebruikt hebben?', 'Kan jij zien en mij vertellen hoeveel usage je hebt gebruikt?', 'Hoeveel tokens heb je vandaag gebruikt?']) assert.deepEqual(aboutUsage(said), { cost: true }, said)
+  for (const said of ['Hoeveel verbruik hadden we vorig jaar volgens de energierekening?', 'Hoeveel verbruik heeft deze wasmachine?', 'Zoek op hoeveel usage we al gebruikt hebben op die pagina van Vercel en zet het in de sheet']) assert.equal(aboutUsage(said), null, said)
+})

@@ -22,15 +22,18 @@ export function handSteps(z, point) {
   return {
     hold,
     button,
+    // The pen before the strokes: they are drawn while Claude still writes the rest of them.
     paint: z.object({ paint: z.object({
+      button,
+      hold,
       strokes: z.array(z.union([
         z.object({ curve: z.array(spot).min(2).max(80) }).strict().describe('Smooth, through these points'),
         z.object({ line: z.array(spot).min(1).max(80) }).strict().describe('Straight from point to point. One point is a dot'),
-        z.object({ oval: four('[x, y, half width, half height], x and y are the middle') }).strict(),
+        // The same four numbers as a box. With a middle and half sizes Claude mixed the two up, and drew
+        // circles as large as the screen.
+        z.object({ oval: four('[left, top, right, bottom] of the box it fits in') }).strict(),
         z.object({ box: four('[left, top, right, bottom]') }).strict(),
       ])).min(1).max(60).describe('Each one is drawn without lifting the pen'),
-      button,
-      hold,
     }) }).strict().describe('Draws INSIDE the program in front, with the mouse button down, such as in Paint. Pick the tool and the colour first'),
     drag: z.object({ drag: z.object({ from: place, to: place, through: z.array(spot).max(20).optional().describe('Spots to pass on the way'), button, hold }).strict() }).strict(),
     hover: z.object({ hover: place }).strict().describe('Puts the mouse there without clicking, for a menu or a hint that opens by itself'),
@@ -59,8 +62,9 @@ export function handFractions(step, picture) {
   if (step.paint) {
     const strokes = step.paint.strokes.map((stroke) => {
       if (stroke.oval) {
-        const [x, y, wide, high] = stroke.oval
-        if (!(wide > 0 && high > 0)) throw new Error('an oval needs half its width and half its height. Nothing was drawn')
+        const [left, top, right, bottom] = stroke.oval
+        const [x, y, wide, high] = [(left + right) / 2, (top + bottom) / 2, (right - left) / 2, (bottom - top) / 2]
+        if (!(wide > 0 && high > 0)) throw new Error('an oval is left, top, right, bottom, and right and bottom are the larger ones. Nothing was drawn')
         // All of it has to be in the picture, and not only its middle.
         at([x - wide, y - high])
         at([x + wide, y + high])

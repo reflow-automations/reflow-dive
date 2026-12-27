@@ -87,7 +87,7 @@ async fn horizontal_glides_ease_out_and_land_once_across_negative_coordinates_an
             assert_eq!(steps.len(), usize::from(width > 1));
         }
         if width == 538 && !gap {
-            assert_eq!(steps.len(), 12);
+            assert_eq!(steps.len(), 6);
             assert!(steps.windows(2).all(|w| w[0] > w[1]));
         }
     }

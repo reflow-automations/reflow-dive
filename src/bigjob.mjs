@@ -7,7 +7,7 @@ import { bar, setMuted } from './bar.mjs'
 import * as brief from './brief.mjs'
 import { given, session, wake } from './claude.mjs'
 import { aboutNow, stopAll } from './commands.mjs'
-import { Job } from './job.mjs'
+import { Job, looksBig as many } from './job.mjs'
 import { log } from './log.mjs'
 import { startMenu } from './opening.mjs'
 import { quickSteps } from './quick.mjs'
@@ -15,6 +15,9 @@ import { namesNow } from './screen.mjs'
 import { BIG_EFFORT, BIG_MODEL, EFFORT } from './settings.mjs'
 import { dive, halted, inbox, own, pause, refresh, story, usage } from './state.mjs'
 import { simple } from './steps.mjs'
+
+/** A drawing gets better from looking at it, and not from thinking long before the first line. So it begins small. */
+export const looksBig = (text) => (many(text) === 'making' && brief.DRAWS.test(text) ? '' : many(text))
 
 export const big = () => (dive.job?.runs ? dive.job : null)
 /** With more than this in its memory, Claude goes on with a job from its card and a new picture. */
@@ -58,7 +61,7 @@ export async function becomesBig() {
   Object.assign(dive.job, { number: given, calls: story.now?.rounds ?? 0 })
   if (story.now) story.now.big = true
   log(`a big job after all: ${dive.working}`)
-  await shift(true)
+  await shift(!brief.DRAWS.test(dive.working))
   await aside(`[${brief.BIG_RULES}]`)
 }
 

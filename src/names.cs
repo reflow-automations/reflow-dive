@@ -17,6 +17,7 @@
 //   {"id":9,"cmd":"microphone"}            the default microphone, as ffmpeg names it
 //   {"id":10,"cmd":"at","x":1,"y":2}       what a click on this spot would press
 //   {"id":11,"cmd":"locked"}               whether Windows is locked or shows a secure prompt
+//   {"id":24,"cmd":"wake"}                 turn the display on when it was off, before a picture: {on, was}
 //   {"id":12,"cmd":"starts","name":"..."}  whether opening this file in the folder in front
 //                                          starts a program or a script
 //   {"id":13,"cmd":"front","hwnd":"..."}   bring the window with this id, from "windows", to the front
@@ -107,6 +108,9 @@ static class Names
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr value);
     [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
     [DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint flags);
+    delegate uint PowerProc(IntPtr context, uint type, IntPtr setting);
+    [StructLayout(LayoutKind.Sequential)] struct POWER_LISTENER { public PowerProc Callback; public IntPtr Context; }
+    [DllImport("powrprof.dll")] static extern uint PowerSettingRegisterNotification(ref Guid setting, uint flags, ref POWER_LISTENER listener, out IntPtr handle);
     [DllImport("user32.dll", SetLastError = true)] static extern IntPtr OpenInputDesktop(uint flags, bool inherit, uint access);
     [DllImport("user32.dll")] static extern bool CloseDesktop(IntPtr desktop);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool GetUserObjectInformationW(IntPtr handle, int index, StringBuilder text, int bytes, out int needed);
@@ -1823,6 +1827,38 @@ static class Names
         return task.Wait(milliseconds) ? task.Result : null;
     }
 
+    static POWER_LISTENER powerListener;
+    static volatile int display = 1;
+    static readonly ManualResetEvent displayKnown = new ManualResetEvent(false);
+
+    /// Turns the display on when Windows had turned it off. While it is off nothing is drawn, and every
+    /// picture of the screen is the one from before. Costs nothing when it is on.
+    static Reply Wake()
+    {
+        if (powerListener.Callback == null)
+        {
+            // Kept in a field: Windows calls it for as long as this program runs.
+            powerListener.Callback = delegate(IntPtr context, uint type, IntPtr setting)
+            {
+                // The state comes after a GUID and a length: 0 off, 1 on, 2 dimmed.
+                if (setting != IntPtr.Zero) { display = Marshal.ReadInt32(setting, 20); displayKnown.Set(); }
+                return 0;
+            };
+            var state = new Guid("6fe69556-704a-47a0-8f24-c28d936fda47");
+            IntPtr handle;
+            // It tells the state of now at once.
+            if (PowerSettingRegisterNotification(ref state, 2, ref powerListener, out handle) == 0) displayKnown.WaitOne(300);
+        }
+        if (display != 0) return new Reply { { "on", true }, { "was", true } };
+        SetThreadExecutionState(3);
+        // A mouse that moves by zero is the input that wakes it.
+        mouse_event(1, 0, 0, 0, UIntPtr.Zero);
+        bool on = Until(1300, () => display != 0);
+        // The first picture after that has to be drawn.
+        if (on) Thread.Sleep(300);
+        return new Reply { { "on", on }, { "was", false } };
+    }
+
     /// The computer and its screens stay on during a big job. This counts for the thread that asks, so
     /// it must be the main one, and Windows forgets it when this program ends.
     static Reply Awake(bool on)
@@ -1882,10 +1918,14 @@ static class Names
             case "set": return Within(1700, delegate { return Set(name as string ?? "", given("kind") as string, Convert.ToString(given("to"), System.Globalization.CultureInfo.InvariantCulture)); });
             case "locked": return Locked();
             case "awake": return Awake(true.Equals(given("on")));
+            case "wake": return Wake();
             case "screen":
                 object drawn, wanted;
                 request.TryGetValue("drawn", out drawn);
                 request.TryGetValue("screen", out wanted);
+                // Somebody watches from the phone, and this reader runs only for as long as he does.
+                if (!(bool)Wake()["on"]) return new Reply { { "error", "the display is off" } };
+                Awake(true);
                 return Screen(text as string ?? "", drawn, Convert.ToInt32(wanted));
             case "front_on": return OnDisplay(request, FrontOn);
             case "move_to": return OnDisplay(request, MoveTo);
